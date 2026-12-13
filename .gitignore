@@ -1,0 +1,23 @@
+# Private data: notes, index, log, undo, saved copies.
+/app/
+/items/*
+!/items/app-spec.md
+!/items/build-plan.md
+!/items/v2-plan.md
+!/items/v2-stage-*-tests.md
+
+# Build output and tools.
+/SecondBrain.exe
+/Start Second Brain.lnk
+/.build/go/
+/.build/cache/
+/.build/gopath/
+/.build/v1/
+/.build/*.png
+
+# Machine and chat state.
+/.cloud-attachments/
+/.freebuff/
+/.obsidian/workspace.json
+*.zip
+*.tar.gz
