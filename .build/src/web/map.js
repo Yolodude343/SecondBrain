@@ -1,9 +1,18 @@
-const KIND_COLORS = ["#3b6b55", "#7a5c3e", "#4b5b8a", "#8a4b6b", "#6b7a3e", "#8a6b3e", "#4b7a7a", "#7a4b4b", "#5b4b7a", "#3e6b8a", "#8a8a7a"];
+const KIND_COLORS = ["#3b6b55", "#7a5c3e", "#4b5b8a", "#8a4b6b", "#6b7a3e", "#8a6b3e", "#4b7a7a", "#7a4b4b", "#5b4b7a", "#3e6b8a", "#8a8a7a", "#6b3e8a"];
+const PROJECT_COLORS = ["#5b7a9a", "#8a6b4b", "#6b8a5b", "#8a5b7a", "#5b8a8a", "#8a8a5b", "#7a5b8a", "#5b8a6b"];
 
 function kindColor(kind) {
   const list = (S && S.lists && S.lists.kind) || [];
   const i = list.indexOf(kind);
   return KIND_COLORS[(i < 0 ? 10 : i) % KIND_COLORS.length];
+}
+
+function projectColor(project) {
+  const p = String(project || "");
+  if (!p) return "#8a8a8a";
+  let h = 0;
+  for (const c of p) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return PROJECT_COLORS[h % PROJECT_COLORS.length];
 }
 
 function nodeWidth(name) {
@@ -229,7 +238,7 @@ function renderMap() {
   for (const e of edges) {
     const a = L.pos[e.a], b = L.pos[e.b];
     if (!a || !b) continue;
-    s += '<path class="edge' + (e.soft ? " soft" : "") + '" data-a="' + esc(e.a) + '" data-b="' + esc(e.b) + '" d="' + edgePath(a, b) + '"><title>' + esc(e.a + " links " + e.b) + "</title></path>";
+    s += '<path class="edge' + (e.soft ? " soft" : "") + '" data-a="' + esc(e.a) + '" data-b="' + esc(e.b) + '" d="' + edgePath(a, b) + '"><title>' + esc(e.a + (e.soft ? " shares an area with " : " links ") + e.b) + "</title></path>";
   }
 
   for (const it of visible()) {
@@ -245,6 +254,7 @@ function renderMap() {
     s += '<g class="' + cls + '" data-name="' + esc(it.name) + '" tabindex="0" role="button">';
     s += "<title>" + esc(tip) + "</title>";
     s += '<rect class="bg" x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '" rx="9"/>';
+    s += '<rect class="pbar" x="' + (p.x + 7) + '" y="' + (p.y + 2) + '" width="' + Math.max(8, p.w - 14) + '" height="3" rx="1.5" fill="' + projectColor(it.labels.project) + '"/>';
     const mx = p.x + 14, my = p.y + 15;
     const col = kindColor(it.labels.kind);
     const mi = Math.max(0, ((S.lists.kind || []).indexOf(it.labels.kind)));

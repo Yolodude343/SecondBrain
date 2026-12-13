@@ -156,7 +156,7 @@ async function doUndo() {
     textDirty = false;
     await refresh();
     if (cur && (S.items || []).some((x) => x.name === cur)) await openItem(cur, true);
-    toast("Put back: " + (d.text || what) + (d.item && d.item !== cur ? " (" + d.item + ")" : ""));
+    toast("Put back: " + what + (d.item && d.item !== cur ? " (" + d.item + ")" : ""));
   } catch (e) {
     toast(e.message);
   }
@@ -207,6 +207,7 @@ async function saveSettings() {
     await api("/api/config", { cap: cap, hideDone: hideDone, theme: theme });
     applyTheme(theme);
     await refresh();
+    renderPlans();
     closeSettings();
     toast("Settings saved");
   } catch (e) {
@@ -364,7 +365,7 @@ if (window.EventSource) {
   try {
     const es = new EventSource("/api/events");
     es.onmessage = () => { if (!document.hidden) refresh(); };
-  } catch (e) { /* the 15 s poll still runs */ }
+  } catch (e) { /* the 2 s poll still runs */ }
 }
-setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+setInterval(() => { if (!document.hidden) refresh(); }, 2000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

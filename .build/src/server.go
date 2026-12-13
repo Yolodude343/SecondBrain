@@ -125,7 +125,7 @@ func (a *app) undo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "item": item, "text": a.store.LastUndoText()})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "item": item})
 }
 
 func (a *app) rescan(w http.ResponseWriter, r *http.Request) {
@@ -283,8 +283,9 @@ func (a *app) drop(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errMethod)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 80<<20)
-	if err := r.ParseMultipartForm(80 << 20); err != nil {
+	// 20 files at 8 MB each, plus multipart overhead.
+	r.Body = http.MaxBytesReader(w, r.Body, 20*maxReadBytes+(1<<20))
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
 		writeErr(w, fmt.Errorf("could not read the drop: %w", err))
 		return
 	}

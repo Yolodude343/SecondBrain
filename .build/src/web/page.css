@@ -213,6 +213,7 @@ pre.preview{
 #map .glabel{fill:var(--muted);font:600 12px "Segoe UI",system-ui,sans-serif;text-anchor:middle}
 #map .gdot{fill:var(--accent);opacity:.8}
 .orbit #spin{animation:orbit 70s linear infinite;transform-box:fill-box;transform-origin:center}
+#map.orbit:hover #spin{animation-play-state:paused}
 @keyframes orbit{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){
   .task.doing .tstate{animation:none}

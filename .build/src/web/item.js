@@ -99,10 +99,13 @@ function renderEditor(d) {
   if (parked) box.append(el("div", "note", "Parked. The item stays here, but a pack sends its title only, never its text."));
 
   const grid = el("div", "grid");
+  // A just-dropped text file has no header yet. Start it as a note/idea; the
+  // person can change either one before File it writes the header.
+  const fresh = d.writable && !d.header;
   grid.append(field("project", "Project", S.lists.project, d.labels.project, true));
-  grid.append(field("kind", "Kind", S.lists.kind, d.labels.kind, true));
+  grid.append(field("kind", "Kind", S.lists.kind, d.labels.kind || (fresh ? "note" : ""), true));
   grid.append(field("area", "Area", S.lists.area, d.labels.area, true));
-  grid.append(field("stage", "Stage", S.lists.stage, d.labels.stage, true));
+  grid.append(field("stage", "Stage", S.lists.stage, d.labels.stage || (fresh ? "idea" : ""), true));
   grid.append(linkField(d.labels.link || []));
   box.append(grid);
 
@@ -163,6 +166,11 @@ function renderEditor(d) {
     const saveT = el("button", "btn primary small", "Save text");
     saveT.type = "button";
     saveT.onclick = saveText;
+    if (d.truncated) {
+      ta.readOnly = true;
+      saveT.disabled = true;
+      saveT.title = "This file is larger than 64 KB. Use an outside editor.";
+    }
     const revert = el("button", "btn small", "Revert");
     revert.type = "button";
     revert.onclick = () => {
@@ -172,7 +180,7 @@ function renderEditor(d) {
     };
     bar.append(saveT, revert, el("span", "hint", "The label header is not shown and is kept as it is. A copy is made before every save."));
     box.append(bar);
-    if (d.truncated) box.append(el("div", "note", "The editor shows the first 64 KB of this file."));
+    if (d.truncated) box.append(el("div", "note", "This file is larger than 64 KB. The editor is read-only here; use an outside editor. Nothing is saved from this page."));
   } else if (d.text && !d.missing) {
     const pre = el("pre", "preview");
     pre.textContent = d.body !== undefined ? d.body : d.text;
@@ -329,6 +337,10 @@ async function saveText() {
   if (!cur) return;
   const ta = document.querySelector(".editor");
   if (!ta) return;
+  if (ta.readOnly) {
+    toast("This file is larger than 64 KB. Save is off here; use an outside editor.");
+    return;
+  }
   try {
     await api("/api/update", { name: cur, text: ta.value, hash: curHash });
     textDirty = false;

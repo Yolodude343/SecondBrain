@@ -120,7 +120,7 @@ function renderToday() {
     }
   ));
 
-  const packs = (S.packs || []).slice(0, 6).map((v) => todayRow(
+  const packs = (S.packs || []).slice(0, 20).map((v) => todayRow(
     v.id + " · " + v.tokens + " tokens" + (v.capHit ? " · cap hit" : ""),
     (v.project || "no project") + " · " + (v.feedback || "no feedback yet"),
     () => toast(v.need || "pack " + v.id)

@@ -114,6 +114,16 @@ func TestDismissPlanAndUndo(t *testing.T) {
 	}
 }
 
+func TestDropRefusesOver8MB(t *testing.T) {
+	s, _ := newStore(t)
+	if _, err := s.CreateItem("big.txt", make([]byte, maxReadBytes+1)); err == nil {
+		t.Fatal("a file over 8 MB must be refused")
+	}
+	if _, err := s.CreateItem("exact.txt", make([]byte, maxReadBytes)); err != nil {
+		t.Fatalf("a file at the 8 MB limit must be accepted: %v", err)
+	}
+}
+
 func TestPackHasIDAndFeedback(t *testing.T) {
 	s, _ := newStore(t)
 	if err := s.AddList("project", "kitchen"); err != nil {

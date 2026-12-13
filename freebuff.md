@@ -5,12 +5,12 @@ Written 13 December 2026, at the end of v2. Read this file first.
 ## Where v2 stands
 
 - **v2.0.0 is built.** One file: `D:\SecondBrain\SecondBrain.exe` (12 MB). The page was checked in the local Chromium.
-- **59 Go tests pass** in 2.45 s. `go vet` and `gofmt` are clean. Seven JS files pass `node --check`.
-- As this was written: 4 items, 1 plan (`v2-plan`, 9 of 10 tasks), cap 1500, light theme. The app runs on 7777.
-- **Local git has the v1 commit and the v2 commit** (`git log`). There is **no remote**, and nothing was pushed.
-- v1 records are in `archive\v1\`. The v1 exe is in `.build\v1\SecondBrain-1.0.0.exe`.
-- The **20-file gate is still open**. The app has 3 project docs. The cap is still a guess.
-- `store.go` is still 1,895 lines. The split is **half done**: the page is split, the store is not.
+- **60 Go tests pass** in 2.7 s. `go vet` and `gofmt` are clean. Seven JS files pass `node --check`.
+- As this was written: 4 items, 1 plan (`v2-plan`, 10 of 10 tasks), cap 1500, light theme. The app runs on 7777.
+- **Local git has the v1, v2 and audit-fix commits** (`git log`). There is **no remote**, and nothing was pushed.
+- v1 records are in `archive\v1\`. The v1 exe is in `.build\v1\SecondBrain-1.0.0.exe`. The v1 snapshot is at `D:\Backups\SecondBrain-1.0.0.zip`.
+- The **20-file gate is still open**. The app has 4 project docs. The cap is still a guess.
+- The store split is done: `watch.go` 160, `labels.go` 531, `undo.go` 203, `versions.go` 269; `store.go` is 760. The page split is done too.
 
 ## Read these first
 
@@ -41,7 +41,7 @@ Written 13 December 2026, at the end of v2. Read this file first.
 cd D:/SecondBrain/.build/src
 export GOROOT="D:/SecondBrain/.build/go" GOCACHE="D:/SecondBrain/.build/cache" GOPATH="D:/SecondBrain/.build/gopath" CGO_ENABLED=0
 ../go/bin/go.exe vet ./...
-../go/bin/go.exe test ./...                 # 59 tests, about 2.5 s
+../go/bin/go.exe test ./...                 # 60 tests, about 2.7 s
 ../go/bin/go.exe build -trimpath -ldflags "-s -w" -o ../../SecondBrain.exe .
 ```
 
@@ -66,19 +66,23 @@ SecondBrain.exe --port 7788               another port for this run
 - The agent door refuses a copy with another version or folder (`checkRunning`). Bump `appVersion` (`main.go:23`) when behavior changes, and stop the old copy.
 - Never bind `0.0.0.0`.
 
-## Code map (`.build/src`, 9,138 lines)
+## Code map (`.build/src`, about 9,200 lines)
 
 | File | Lines | Owns |
 | --- | --- | --- |
-| `store.go` | 1895 | config, open, index, labels/headers, scan, undo, versions, state. **Split this first.** |
+| `store.go` | 760 | open, index, config, state, page edit, plans glue |
+| `labels.go` | 531 | header parse/write, label validation, apply |
+| `watch.go` | 160 | scan, read, shadow, decode |
+| `undo.go` | 203 | the 50-step stack, Undo, plan undo |
+| `versions.go` | 269 | saved copies, restore, delete |
 | `pack.go` | 985 | 17 tools, pack builder, layers, labels line, `slugName` |
 | `features.go` | 632 | drop/create, page edit, search, settings, dismiss, feedback, health, backup |
-| `web/map.js` | 463 | node chips, pan/zoom, pins, isolate, radial ring, orbit |
-| `server.go` | 463 | HTTP handlers, drop, update, search, config, events, backup, health |
+| `web/map.js` | 473 | node chips, project stripe, pan/zoom, pins, isolate, radial ring, orbit |
+| `server.go` | 464 | HTTP handlers, drop, update, search, config, events, backup, health |
 | `plan.go` | 477 | plans, tasks, plan tools |
-| `web/item.js` | 368 | item panel, editor, history, used-by |
-| `web/keys.js` | 370 | keyboard, Ctrl+K, settings, boot, events |
-| `web/page.css` | 296 | the whole palette, light and dark |
+| `web/item.js` | 380 | item panel, editor, history, used-by, 64 KB guard |
+| `web/keys.js` | 371 | keyboard, Ctrl+K, settings, boot, events, 2 s poll |
+| `web/page.css` | 297 | the whole palette, light and dark |
 | `mcp.go` | 251 | stdio JSON-RPC, proxy, version/folder guard |
 | `web/core.js` | 203 | state, top bar, refresh, drop |
 | `main.go` | 182 | flags, single instance, banner, `appVersion = "2.0.0"` |
@@ -87,9 +91,9 @@ SecondBrain.exe --port 7788               another port for this run
 | `web/plans.js` | 124 | plan column, progress, hide/show |
 | `page.go` | 35 | `//go:embed page.html web/*`, `/ui/` |
 | `events.go` | 43 | server-sent event hub |
-| `token.go` | 314 | exact o200k counting; `data/o200k_base.tiktoken` |
+| `token.go` | 313 | exact o200k counting; `data/o200k_base.tiktoken` |
 
-Tests: `store_test.go` 530, `plan_test.go` 344, `undo_test.go` 304, `v2_test.go` 225, `pack_test.go` 192, `door_test.go` 109, `token_test.go` 61. They use temp folders (`newStore(t)`), no network.
+Tests: `store_test.go` 530, `plan_test.go` 344, `undo_test.go` 304, `v2_test.go` 235, `pack_test.go` 192, `door_test.go` 109, `token_test.go` 61. They use temp folders (`newStore(t)`), no network.
 
 ## Data on disk
 
@@ -168,11 +172,9 @@ A pack: `{project, need, labels, cap, plan, task}`. Full text for declared/proje
 
 ## Known gaps
 
-1. **`store.go` is one 1,895-line file.** Split it into watch, labels, undo and versions before the next big feature. The page split is done.
-2. **The 20-file test has not run.** Record the pack tokens; set the cap from it.
-3. **The map has not seen 100 items.** Pins and orbit need a real-browser check.
-4. **`LastUndoText`** still exists only for the toast; `Undo()` already knows the label.
-5. The browser checks still open: a real Explorer drag, pins after a reload, 100 items, an event under 1 s, and the 20-file gate. The list is in `items\v2-stage-all-tests.md`.
+1. **The 20-file test has not run.** Record the pack tokens; set the cap from it.
+2. **The map has not seen 100 items.** A real Explorer drag and pins after a reload are open.
+3. **An event under 1 s and a Windows double-click** are still unmeasured. The page stacks to one column below its width breakpoint; the three-column layout needs a wide window. The list is in `items\v2-stage-all-tests.md`.
 
 ## How this project works
 
@@ -188,5 +190,5 @@ A pack: `{project, need, labels, cap, plan, task}`. Full text for declared/proje
 1. `curl -s http://127.0.0.1:7777/api/ping`. If empty, start `SecondBrain.exe --no-open`.
 2. Read `items\app-spec.md` and `items\build-plan.md`. Skim `items\v2-stage-all-tests.md`.
 3. Do the 20-file test with the user. Record the pack tokens and the feedback.
-4. Split `store.go`. No behavior change; the 59 tests are the net.
-5. Commit v2 locally. Do not push: there is no remote, and the user has not asked.
+4. Set the cap from the Packs table. Do not auto-tune it.
+5. Commit only when a stage is checked. Do not push: there is no remote, and the user has not asked.

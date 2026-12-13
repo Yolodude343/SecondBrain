@@ -45,6 +45,7 @@ Open an item and type in the box. Press **Save text** or **Ctrl+S**.
 - The label header at the top is not shown and is not changed.
 - The old copy is saved first. **History** shows every copy; **Restore** puts one back.
 - If the file changed outside the app, the save is refused. Press **Rescan**, then try again.
+- A file larger than 64 KB opens read-only. **Save** is off; use an outside editor.
 
 ## Ctrl+K
 
