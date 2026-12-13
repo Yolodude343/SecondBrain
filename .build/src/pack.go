@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -31,6 +32,7 @@ type PackRequest struct {
 }
 
 type packBuild struct {
+	ID           string
 	Text         string
 	DetailTokens int
 	TotalTokens  int
@@ -89,6 +91,7 @@ func (s *Store) buildPackLocked(req PackRequest, who string) (packBuild, error) 
 	if capTokens > packMaxCap {
 		capTokens = packMaxCap
 	}
+	id := "p-" + time.Now().Format("20060102-150405.000")
 
 	// A task may name the items it needs. They go first, whatever their labels.
 	declared := map[string]string{}
@@ -186,6 +189,7 @@ func (s *Store) buildPackLocked(req PackRequest, who string) (packBuild, error) 
 	used := 0
 	l1, l2, l3, parked, demoted := 0, 0, 0, 0, 0
 	titles := make([]string, 0, 16)
+	names := make([]string, 0, 16)
 
 	for _, c := range all {
 		if c.it.Labels.Stage == "parked" {
@@ -204,6 +208,7 @@ func (s *Store) buildPackLocked(req PackRequest, who string) (packBuild, error) 
 				body.WriteString(item)
 				used += itemTok
 				l1++
+				names = append(names, "L1 "+c.it.Name)
 				continue
 			}
 			if err == nil {
@@ -232,11 +237,13 @@ func (s *Store) buildPackLocked(req PackRequest, who string) (packBuild, error) 
 				body.WriteString(short)
 				used += shortTok
 				l2++
+				names = append(names, "L2 "+c.it.Name)
 				continue
 			}
 		}
 		l3++
 		titles = append(titles, "- "+c.it.Name)
+		names = append(names, "L3 "+c.it.Name)
 	}
 
 	if len(titles) > 0 {
@@ -251,6 +258,7 @@ func (s *Store) buildPackLocked(req PackRequest, who string) (packBuild, error) 
 			// The name only: a parked item must not send its text, and its
 			// first line is text.
 			parkedNames = append(parkedNames, "- "+c.it.Name)
+			names = append(names, "P "+c.it.Name)
 		}
 	}
 	if len(parkedNames) > 0 {
@@ -267,7 +275,7 @@ func (s *Store) buildPackLocked(req PackRequest, who string) (packBuild, error) 
 	// of what it counts. Render it until the number equals the real count.
 	head, total := "", 0
 	for i := 0; i < 8; i++ {
-		head = s.packHead(req, capTokens, used, total, l1, l2, parked, demoted)
+		head = s.packHead(req, id, capTokens, used, total, l1, l2, parked, demoted)
 		if m := tok.Count(head + bodyText); m == total {
 			break
 		}
@@ -279,8 +287,13 @@ func (s *Store) buildPackLocked(req PackRequest, who string) (packBuild, error) 
 		note += fmt.Sprintf(" plan=%q task=%q", req.Plan, taskLine)
 	}
 	note += fmt.Sprintf(" detail=%d total=%d layer1=%d layer2=%d layer3=%d parked=%d", used, total, l1, l2, l3, parked)
-	s.log(logEntry{Who: who, Action: "pack", Note: note})
+	s.log(logEntry{
+		Who: who, Action: "pack", Pack: id, Project: req.Project, Need: req.Need,
+		Detail: used, Tokens: total, CapHit: demoted > 0,
+		Layers: fmt.Sprintf("%d/%d/%d/%d", l1, l2, l3, parked), Names: names, Note: note,
+	})
 	return packBuild{
+		ID:           id,
 		Text:         out,
 		DetailTokens: used,
 		TotalTokens:  total,
@@ -292,9 +305,10 @@ func (s *Store) buildPackLocked(req PackRequest, who string) (packBuild, error) 
 	}, nil
 }
 
-func (s *Store) packHead(req PackRequest, capTokens, detail, total, l1, l2, parked, demoted int) string {
+func (s *Store) packHead(req PackRequest, id string, capTokens, detail, total, l1, l2, parked, demoted int) string {
 	var b strings.Builder
 	b.WriteString("Second Brain pack\n")
+	b.WriteString("pack: " + id + "\n")
 	if req.Project != "" {
 		b.WriteString("project: " + req.Project + "\n")
 	}
@@ -305,6 +319,7 @@ func (s *Store) packHead(req PackRequest, capTokens, detail, total, l1, l2, park
 	if demoted > 0 {
 		fmt.Fprintf(&b, "The cap kept the text of %d item(s) out. Ask again with a higher cap to read it.\n\n", demoted)
 	}
+	b.WriteString("When you know, send this id to pack_feedback: enough, and any item that was missing.\n\n")
 	if l1 == 0 && l2 == 0 && parked > 0 {
 		b.WriteString("No text was sent: every item that matches is parked. Set a stage other than parked to use one.\n\n")
 	} else if l1 == 0 && l2 == 0 {
@@ -595,6 +610,25 @@ func (s *Store) callToolLocked(name string, args json.RawMessage) (string, bool)
 		}
 		return p.Text, false
 
+	case "pack_feedback":
+		var a struct {
+			Pack    string   `json:"pack"`
+			Enough  *bool    `json:"enough"`
+			Missing []string `json:"missing"`
+			Note    string   `json:"note"`
+		}
+		if err := json.Unmarshal(args, &a); err != nil {
+			return "bad arguments: " + err.Error(), true
+		}
+		if a.Enough == nil {
+			return "say enough: true if the pack had what you needed, false if not", true
+		}
+		out, err := s.packFeedbackLocked(a.Pack, *a.Enough, a.Missing, a.Note)
+		if err != nil {
+			return err.Error(), true
+		}
+		return out, false
+
 	case "read_items":
 		var a struct {
 			Items []string `json:"items"`
@@ -644,6 +678,7 @@ func (s *Store) callToolLocked(name string, args json.RawMessage) (string, bool)
 			}
 			b.WriteString("\n")
 		}
+		s.log(logEntry{Who: "agent", Action: "read_items", Names: cleanNames(a.Items)})
 		return b.String(), false
 
 	case "read_item_versions":
@@ -938,6 +973,13 @@ func toolList() []map[string]any {
 				"mode":   str("add or replace. Default add."),
 				"labels": labels,
 			}, "item")},
+		{"name": "pack_feedback",
+			"description": "Say whether one pack was enough. Use the id in the pack head. The app logs the verdict and the names you missed, so the labels and the cap can be tuned from evidence. This is a read of your own session, not a change to a file.",
+			"inputSchema": schema(map[string]any{
+				"pack":    str("the pack id, like p-20261213-101500.123"),
+				"enough":  map[string]any{"type": "boolean", "description": "true if the pack had what you needed, false if not"},
+				"missing": arr("item names that were missing, when enough is false"),
+				"note":    str("one short line: what was wrong or what worked"),
+			}, "pack", "enough")},
 	}
 }
-

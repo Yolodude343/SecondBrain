@@ -25,11 +25,12 @@ type Task struct {
 // Plan is the record behind a kind=plan note. Tasks live here, not in the
 // file: the note is the human text, the record drives the progress bars.
 type Plan struct {
-	Name  string `json:"name"`
-	Title string `json:"title"`
-	Note  string `json:"note,omitempty"`
-	At    string `json:"at"`
-	Tasks []Task `json:"tasks"`
+	Name      string `json:"name"`
+	Title     string `json:"title"`
+	Note      string `json:"note,omitempty"`
+	At        string `json:"at"`
+	Tasks     []Task `json:"tasks"`
+	Dismissed bool   `json:"dismissed,omitempty"`
 }
 
 type taskView struct {
@@ -71,19 +72,20 @@ func clonePlan(p *Plan) *Plan {
 // planCol is one plan as the screen needs it: the tasks, the progress, and the
 // project that the note carries.
 type planCol struct {
-	Plan    string     `json:"plan"`
-	Title   string     `json:"title"`
-	Project string     `json:"project,omitempty"`
-	Total   int        `json:"total"`
-	Done    int        `json:"done"`
-	Doing   string     `json:"doing,omitempty"`
-	Tasks   []taskView `json:"tasks"`
+	Plan      string     `json:"plan"`
+	Title     string     `json:"title"`
+	Project   string     `json:"project,omitempty"`
+	Total     int        `json:"total"`
+	Done      int        `json:"done"`
+	Doing     string     `json:"doing,omitempty"`
+	Dismissed bool       `json:"dismissed,omitempty"`
+	Tasks     []taskView `json:"tasks"`
 }
 
 func (s *Store) planColsLocked() []planCol {
 	out := make([]planCol, 0, len(s.idx.Plans))
 	for _, p := range s.allPlansLocked() {
-		c := planCol{Plan: p.Name, Title: p.Title, Total: len(p.Tasks), Tasks: []taskView{}}
+		c := planCol{Plan: p.Name, Title: p.Title, Total: len(p.Tasks), Dismissed: p.Dismissed, Tasks: []taskView{}}
 		if it := s.idx.Items[p.Name]; it != nil {
 			c.Project = it.Labels.Project
 		}

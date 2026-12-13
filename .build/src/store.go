@@ -119,13 +119,24 @@ type logEntry struct {
 	After   *Labels `json:"after,omitempty"`
 	Version string  `json:"version,omitempty"`
 	Note    string  `json:"note,omitempty"`
+	// v2 pack evidence and page edits.
+	Pack     string   `json:"pack,omitempty"`
+	Project  string   `json:"project,omitempty"`
+	Need     string   `json:"need,omitempty"`
+	Detail   int      `json:"detail,omitempty"`
+	Tokens   int      `json:"tokens,omitempty"`
+	CapHit   bool     `json:"capHit,omitempty"`
+	Layers   string   `json:"layers,omitempty"`
+	Names    []string `json:"names,omitempty"`
+	Feedback string   `json:"feedback,omitempty"`
 }
 
 type Config struct {
-	Folder string `json:"folder"`
-	Port   int    `json:"port"`
-	Cap    int    `json:"cap"`
-	Theme  string `json:"theme"`
+	Folder   string `json:"folder"`
+	Port     int    `json:"port"`
+	Cap      int    `json:"cap"`
+	Theme    string `json:"theme"`
+	HideDone bool   `json:"hideDone"`
 }
 
 type Store struct {
@@ -149,6 +160,7 @@ type Store struct {
 	undo     []undoStep
 	lastUndo string
 	logN     int
+	hub      *Hub
 }
 
 func defaultLists() Lists {
@@ -171,7 +183,7 @@ func hashBytes(b []byte) string {
 // Open starts the store. base is the folder that holds the .exe. override, when
 // set, replaces the saved data folder for this run only.
 func Open(base, override string) (*Store, error) {
-	s := &Store{base: base}
+	s := &Store{base: base, hub: NewHub()}
 	s.cfgPath = filepath.Join(base, "app", "config.json")
 	if err := os.MkdirAll(filepath.Dir(s.cfgPath), 0o755); err != nil {
 		return nil, err
@@ -366,6 +378,7 @@ func (s *Store) saveIndex() {
 		_ = os.WriteFile(filepath.Join(s.app, "index.prev.json"), prev, 0o644)
 	}
 	_ = os.Rename(tmp, s.idxPath)
+	s.hub.Publish("state")
 }
 
 func (s *Store) loadUndo() []undoStep {
@@ -1175,7 +1188,7 @@ func (s *Store) runUndoStep(st undoStep) error {
 		return err
 	case "delete":
 		return s.restoreDeleted(st.Item, st.Ver, st.Plan)
-	case "file":
+	case "file", "create":
 		return s.undoFile(st.Item)
 	case "edit", "external":
 		return s.restoreVersion(st.Item, st.Ver)
@@ -1594,6 +1607,8 @@ func (s *Store) undoPlanCreate(name string) error {
 	return s.scanLocked()
 }
 
+func (s *Store) Hub() *Hub { return s.hub }
+
 func (s *Store) SetTheme(theme string) error {
 	theme = strings.ToLower(strings.TrimSpace(theme))
 	if theme != "light" && theme != "dark" {
@@ -1606,6 +1621,7 @@ func (s *Store) SetTheme(theme string) error {
 		return err
 	}
 	s.log(logEntry{Who: "me", Action: "theme", Note: theme})
+	s.hub.Publish("state")
 	return nil
 }
 
@@ -1738,15 +1754,20 @@ func undoText(st undoStep) string {
 }
 
 type StateView struct {
-	Folder   string    `json:"folder"`
-	ItemsDir string    `json:"itemsDir"`
-	Items    []Item    `json:"items"`
-	Lists    Lists     `json:"lists"`
-	Counts   Counts    `json:"counts"`
-	Undo     *UndoView `json:"undo"`
-	Cap      int       `json:"cap"`
-	Theme    string    `json:"theme"`
-	Plans    []planCol `json:"plans"`
+	Folder    string       `json:"folder"`
+	ItemsDir  string       `json:"itemsDir"`
+	Items     []Item       `json:"items"`
+	Lists     Lists        `json:"lists"`
+	Counts    Counts       `json:"counts"`
+	Undo      *UndoView    `json:"undo"`
+	Cap       int          `json:"cap"`
+	Theme     string       `json:"theme"`
+	Plans     []planCol    `json:"plans"`
+	Recent    []RecentView `json:"recent"`
+	Packs     []PackView   `json:"packs"`
+	PackStats PackStats    `json:"packStats"`
+	LastAgent string       `json:"lastAgent,omitempty"`
+	HideDone  bool         `json:"hideDone"`
 }
 
 func (s *Store) State() StateView {
@@ -1761,6 +1782,7 @@ func (s *Store) State() StateView {
 		Cap:      s.cfg.Cap,
 		Theme:    s.cfg.Theme,
 		Plans:    s.planColsLocked(),
+		HideDone: s.cfg.HideDone,
 	}
 	names := make([]string, 0, len(s.idx.Items))
 	for n := range s.idx.Items {
@@ -1786,6 +1808,26 @@ func (s *Store) State() StateView {
 		st := s.undo[n-1]
 		v.Undo = &UndoView{At: st.At, Kind: st.Kind, Item: st.Item, Label: undoText(st)}
 	}
+
+	entries := s.readLog(400)
+	for i := len(entries) - 1; i >= 0 && len(v.Recent) < 12; i-- {
+		e := entries[i]
+		note := e.Note
+		if e.Action == "pack" && e.Need != "" {
+			note = e.Need
+		}
+		if e.Action == "pack-feedback" {
+			note = e.Feedback
+		}
+		v.Recent = append(v.Recent, RecentView{At: e.At, Who: e.Who, Action: e.Action, Item: e.Item, Note: trimRunes(note, 140), Pack: e.Pack})
+	}
+	for i := len(entries) - 1; i >= 0; i-- {
+		if entries[i].Who == "agent" {
+			v.LastAgent = entries[i].At
+			break
+		}
+	}
+	v.Packs, v.PackStats = packViews(entries)
 	return v
 }
 
@@ -1800,6 +1842,7 @@ type ItemView struct {
 	Note      string `json:"note,omitempty"`
 	Missing   bool   `json:"missing,omitempty"`
 	Text      string `json:"text"`
+	Body      string `json:"body"`
 	Truncated bool   `json:"truncated"`
 }
 
@@ -1836,6 +1879,12 @@ func (s *Store) ItemView(name string) (ItemView, error) {
 		v.Truncated = true
 	}
 	v.Text = strings.ToValidUTF8(string(body), "")
+	h := parseHeader(body)
+	if h.has {
+		v.Body = strings.ToValidUTF8(string(body[h.end:]), "")
+	} else {
+		v.Body = v.Text
+	}
 	return v, nil
 }
 
@@ -1844,5 +1893,3 @@ func (s *Store) FolderPath() string {
 	defer s.mu.Unlock()
 	return s.root
 }
-
-

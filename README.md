@@ -1,8 +1,8 @@
 # Second Brain
 
-One small program on your computer. It watches one folder, labels text files, gives AI agents small task-sized "packs", and shows everything on a map.
+One small program on your computer. It watches one folder, labels text files, gives AI agents small task-sized packs, and shows everything on a map.
 
-This is version 1.0.0.
+This is version 2.0.0.
 
 ## Start
 
@@ -18,36 +18,66 @@ A black window also opens. It shows the folder and the address. Keep it open: it
 
 Close the black window.
 
-## Where things are
+## The screen
 
-```
-D:\SecondBrain\
-  SecondBrain.exe          the program
-  Start Second Brain.lnk   the shortcut
-  README.md                this page
-  items\                   drop your text and Markdown files here
-  app\index.json           labels, links, plans and tasks
-  app\.versions\           every older copy of every file
-  app\log.jsonl            every change, one line each
-  app\config.json          folder, port, pack size cap, light or dark
-```
+Three columns: **Plans**, **Map** (or **Today**), and **Item**.
 
-Do not move files inside `items\`. The app never moves them. It only adds a small header of labels at the top.
+The top bar has the counts, the detail cap, the agent light, **Today**, **Settings**, and one **Undo** button.
 
-## What it never does
+- Click a plan task: the map keeps the items the task needs and dims the rest.
+- Click a node: the right column fills with the item.
+- Click **2 unsorted**: the map shows only the items with no project.
+- Press **Esc** or **×** to close the item panel.
 
-- It never moves or renames a file.
-- It never cuts a title to fit a pack.
-- It never writes over a file without saving a copy first.
-- It never sends your files to the internet.
+## Drop files
 
-## Undo
+Drag files from Explorer onto the page.
 
-One button in the top bar. Each press puts back one change: a label, an edit, a delete, an archive, or a plan step. An edit you make in Obsidian is one change too.
+- Up to 20 files at once, 8 MB each.
+- The app **copies** each file into `items\`. Your original file stays where it was.
+- A name that is taken gets `-2`, never an overwrite.
+- The panel opens so you can label it.
 
-Open **History** in the item panel to see every older copy of that file. **Restore** puts one back. The text it replaces is saved first, and the restore can be undone.
+## Edit text
 
-Press **Esc** or the **×** in the item panel to clear the right column.
+Open an item and type in the box. Press **Save text** or **Ctrl+S**.
+
+- The label header at the top is not shown and is not changed.
+- The old copy is saved first. **History** shows every copy; **Restore** puts one back.
+- If the file changed outside the app, the save is refused. Press **Rescan**, then try again.
+
+## Ctrl+K
+
+Press **Ctrl+K** to jump.
+
+- Type a name, a title, a label, a plan or a task. Body text is searched too.
+- Use the arrows and **Enter**.
+- Actions: new note, Today, rescan, settings.
+- It does not run agent tools.
+
+## Today
+
+The **Today** button shows one view:
+
+- active tasks and open plans;
+- files the app knows but cannot find;
+- items with no project;
+- the last 12 changes;
+- the last packs, their tokens, and whether they were enough.
+
+Click a row to jump to it.
+
+## Settings
+
+The **Settings** button holds:
+
+- **Theme**: light or dark.
+- **Detail cap**: 100 to 50000 tokens of text per pack.
+- **Hide finished plans**: off at first. The **×** on a finished plan hides it even when this is off. The note and its tasks stay; Undo brings the plan back.
+- **Show hidden plans**: see the hidden ones again.
+- **Folder**: change the data folder.
+- **Back up now**: one zip of `items\` and `app\` in `backups\`.
+- **Data health**: the index, the previous index, missing files, plans without notes, saved copies, undo, and the newest backup.
 
 ## AI agents
 
@@ -59,17 +89,29 @@ D:\SecondBrain\SecondBrain.exe --mcp
 
 It speaks MCP on stdin and stdout. Only one copy runs. If the page is already open, the agent talks to that copy.
 
+There are 17 tools. The new one is `pack_feedback`: give it the pack id and say whether the pack was enough. The Packs table in Today shows the evidence.
+
 ## Obsidian
 
-Open `D:\SecondBrain` as a vault. `app\` is already excluded in Obsidian's settings, and `.versions` starts with a dot, so Obsidian hides it.
+Open `D:\SecondBrain` as a vault. `app\` is excluded in Obsidian's settings, and `.versions` starts with a dot, so Obsidian hides it.
 
 ## If something is wrong
 
 - The page does not open: open http://127.0.0.1:7777/ yourself.
 - "Port 7777 is used": another program has it. Close that program, or set another port in `app\config.json`.
-- The folder is wrong: click the folder name at the top of the page and choose another one.
-- Start again with an empty index: copy the whole folder first, then close the program and delete `app\index.json`. The files in `items\` are not touched, but this also deletes every plan and its tasks, because those live in the index.
+- The folder is wrong: open **Settings** and change it.
+- A file changed outside the app: press **Rescan**. The app saves the outer change and adds it to Undo.
+- Start again with an empty index: copy the whole folder first, then close the program and delete `app\index.json`. The files in `items\` are not touched, but this also deletes every plan and its tasks.
+
+## What it never does
+
+- It never moves or renames a file.
+- It never cuts a title to fit a pack.
+- It never writes over a file without saving a copy first.
+- It never sends your files to the internet.
 
 ## Back up
 
-Copy the whole folder to another drive. The files in `items\` are plain text, and you can read them without the app.
+Use **Settings → Back up now**. The zip goes to `backups\`.
+
+You can also copy the whole folder to another drive. The files in `items\` are plain text, and you can read them without the app.

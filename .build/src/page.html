@@ -4,228 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Second Brain</title>
-<style>
-  :root{
-    --paper:#f5f3ec; --panel:#fffdf8; --ink:#232019; --muted:#736c60;
-    --line:#e3ded2; --line-2:#cfc9bb; --accent:#3b6b55; --accent-soft:#e9f0ea;
-    --warn:#9d5a1e; --warn-soft:#f8ecdd; --radius:9px;
-    --lane:#fffdf8; --dot:#3b6b55; --dot-ring:#fffdf8; --edge:#d8d2c4;
-  }
-  :root[data-theme="dark"]{
-    --paper:#171614; --panel:#1f1e1b; --ink:#ede9e1; --muted:#a49d8f;
-    --line:#302e29; --line-2:#45423a; --accent:#7fb79c; --accent-soft:#22322b;
-    --warn:#d9a06a; --warn-soft:#2e2519; --radius:9px;
-    --lane:#242320; --dot:#7fb79c; --dot-ring:#1f1e1b; --edge:#3a3731;
-  }
-  *{box-sizing:border-box}
-  html,body{height:100%}
-  body{
-    margin:0;background:var(--paper);color:var(--ink);
-    font:15px/1.5 "Segoe UI",-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
-    -webkit-font-smoothing:antialiased;
-  }
-  button,input,select{font:inherit;color:inherit}
-  header{
-    display:flex;align-items:center;gap:12px;height:58px;padding:0 16px;
-    border-bottom:1px solid var(--line);background:var(--panel);
-    position:sticky;top:0;z-index:5;
-  }
-  .mark{display:flex;align-items:baseline;gap:9px}
-  .mark b{font-size:16px;font-weight:650;letter-spacing:-.01em}
-  .stage{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);border:1px solid var(--line-2);border-radius:999px;padding:2px 7px}
-  .folder{
-    display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--muted);
-    padding:5px 9px;border:1px solid var(--line);border-radius:999px;background:var(--paper);
-    cursor:pointer;max-width:32vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
-  }
-  .folder:hover{border-color:var(--line-2);color:var(--ink)}
-  .grow{flex:1}
-  .counts{display:flex;align-items:center;gap:6px;white-space:nowrap}
-  .pill{
-    border:1px solid var(--line);background:var(--paper);border-radius:999px;
-    padding:3px 10px;font-size:12px;color:var(--muted);cursor:pointer;
-  }
-  .pill:hover{border-color:var(--line-2);color:var(--ink)}
-  .pill.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600}
-  .pill.warn{color:var(--warn)}
-  .pill.quiet{cursor:default}
-  .btn{
-    border:1px solid var(--line-2);background:var(--panel);border-radius:8px;padding:7px 13px;
-    cursor:pointer;font-size:13.5px;transition:background .12s,border-color .12s;
-  }
-  .btn:hover{background:var(--accent-soft);border-color:var(--accent)}
-  .btn:disabled{opacity:.45;cursor:default}
-  .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--panel);font-weight:600}
-  .btn.primary:hover{filter:brightness(1.08)}
-  .btn.danger{color:#b4553f;border-color:#e0c3b9}
-  .btn.danger:hover{background:var(--warn-soft);border-color:#c98d7c}
-  .btn.small{padding:5px 9px;font-size:12px;border-radius:7px}
-  #undo{max-width:250px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;padding:6px 11px}
-  #theme{width:36px;height:34px;padding:0;font-size:15px;line-height:1}
-  .confirm{
-    display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:12px 0 0;
-    padding:10px 12px;background:var(--warn-soft);border-left:3px solid #b4553f;
-    border-radius:0 6px 6px 0;max-width:720px;font-size:12.5px;color:var(--warn);
-  }
-  main{
-    display:grid;grid-template-columns:280px minmax(320px,1fr) 380px;
-    height:calc(100vh - 58px);min-height:0;
-  }
-  section{min-height:0;min-width:0}
-  #plans{border-right:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
-  .colhead{
-    display:flex;align-items:center;justify-content:space-between;
-    padding:13px 15px 11px;border-bottom:1px solid var(--line);
-    font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
-  }
-  #planlist{overflow:auto;flex:1;padding:10px 10px 30px}
-  .plan{border:1px solid var(--line);border-radius:10px;background:var(--paper);margin:0 0 9px;overflow:hidden}
-  .plan.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
-  .phead{
-    display:block;width:100%;text-align:left;background:none;border:0;cursor:pointer;
-    padding:10px 12px 9px;
-  }
-  .phead:hover{background:var(--accent-soft)}
-  .ptitle{font-size:13px;font-weight:650;line-height:1.3}
-  .pmeta{font-size:11px;color:var(--muted);margin-top:3px;display:flex;gap:7px;align-items:center;flex-wrap:wrap}
-  .chip{font-size:10.5px;background:var(--line);color:var(--muted);border-radius:999px;padding:1.5px 8px}
-  .chip.proj{background:var(--accent-soft);color:var(--accent)}
-  .chip.warn{background:var(--warn-soft);color:var(--warn)}
-  .pbar{height:5px;border-radius:999px;background:var(--line);margin-top:8px;overflow:hidden}
-  .pbar i{display:block;height:100%;background:var(--accent);border-radius:999px}
-  .pdone{font-size:11px;color:var(--muted);margin-top:4px}
-  .tasks{border-top:1px solid var(--line);padding:5px 6px 7px;background:var(--panel)}
-  .task{
-    display:flex;width:100%;align-items:flex-start;gap:7px;text-align:left;
-    background:none;border:0;border-radius:7px;padding:6px 7px;cursor:pointer;
-    font-size:12px;line-height:1.35;
-  }
-  .task:hover{background:var(--accent-soft)}
-  .task.on{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
-  .tnum{color:var(--muted);font-size:10.5px;min-width:19px;padding-top:1px}
-  .ttxt{flex:1}
-  .task.done .ttxt{color:var(--muted);text-decoration:line-through}
-  .tstate{font-size:11px;color:var(--muted)}
-  .task.doing .tstate{color:var(--accent)}
-  .task.on .tstate{color:var(--accent)}
-  .tneed{display:block;font-size:10px;color:var(--muted);margin-top:2px}
-  #mid{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
-  .maptop{
-    display:flex;align-items:center;gap:8px;flex-wrap:wrap;
-    padding:11px 14px;border-bottom:1px solid var(--line);background:var(--panel);
-  }
-  .mtitle{font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-right:4px}
-  .maptop select{
-    width:auto;padding:4px 7px;background:var(--paper);border:1px solid var(--line);
-    border-radius:7px;font-size:12px;outline:none;
-  }
-  .maptop select:focus{border-color:var(--accent)}
-  .muted{color:var(--muted);font-size:12px}
-  .taskbar{
-    display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;
-    padding:8px 14px;background:var(--accent-soft);border-bottom:1px solid var(--line);
-    font-size:12.5px;
-  }
-  .tb-id{font-weight:700;color:var(--accent)}
-  .tb-need{color:var(--muted);font-size:11.5px}
-  #map{overflow:auto;flex:1;padding:6px 4px 20px}
-  #map svg{display:block}
-  #right{overflow:auto;padding:26px 30px 60px}
-  .hint{color:var(--muted);font-size:13.5px;line-height:1.65}
-  .empty{padding:30px 22px;color:var(--muted);font-size:13px;line-height:1.7}
-  .empty code{background:var(--line);border-radius:5px;padding:1px 6px;font-size:12px}
-  .itemhead{display:flex;align-items:flex-start;gap:10px}
-  .itemhead h2{flex:1}
-  .xbtn{
-    flex:none;width:30px;height:30px;border:1px solid var(--line-2);background:var(--panel);
-    border-radius:8px;cursor:pointer;font-size:17px;line-height:1;color:var(--muted);
-  }
-  .xbtn:hover{border-color:var(--accent);color:var(--ink)}
-  .dropzone{
-    border:1.5px dashed var(--line-2);border-radius:12px;padding:30px 20px;margin-top:4px;
-    text-align:center;color:var(--muted);font-size:13.5px;line-height:1.7;
-  }
-  .dropzone b{display:block;color:var(--ink);font-size:15px;margin-bottom:5px}
-  .dz-future{margin-top:10px;font-size:11.5px;color:var(--muted);opacity:.8}
-  h2{margin:0;font-size:24px;font-weight:650;letter-spacing:-.015em;word-break:break-word}
-  .sub{margin-top:5px;font-size:11.5px;color:var(--muted);word-break:break-all}
-  .note{
-    margin:14px 0 0;padding:9px 12px;background:var(--warn-soft);color:var(--warn);
-    border-left:3px solid var(--warn);border-radius:0 6px 6px 0;font-size:12.5px;
-  }
-  .grid{display:grid;grid-template-columns:1fr;gap:13px;margin:20px 0 0;max-width:720px}
-  .field label{display:block;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
-  .rowline{display:flex;gap:6px}
-  select,input[type=text]{
-    width:100%;padding:8px 10px;background:var(--panel);border:1px solid var(--line-2);
-    border-radius:8px;font-size:13.5px;outline:none;
-  }
-  select:focus,input[type=text]:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
-  .plus{width:34px;flex:none;border:1px solid var(--line-2);background:var(--panel);border-radius:8px;cursor:pointer;color:var(--muted)}
-  .plus:hover{border-color:var(--accent);color:var(--accent)}
-  .foot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:22px 0 0;max-width:720px}
-  .foot .hint{font-size:11.5px;color:var(--muted);width:100%}
-  .hist{margin:16px 0 0;border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden;max-width:720px}
-  .hhead{font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding:10px 12px;border-bottom:1px solid var(--line)}
-  .hrow{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line)}
-  .hrow:last-child{border-bottom:0}
-  .htxt{flex:1;min-width:0}
-  .hwhen{font-size:12.5px;font-weight:600}
-  .hmeta{font-size:11px;color:var(--muted);word-break:break-word}
-  pre.preview{
-    margin:22px 0 0;padding:14px 16px;background:var(--panel);border:1px solid var(--line);
-    border-radius:var(--radius);font:12.5px/1.65 Consolas,"Cascadia Mono",monospace;
-    white-space:pre-wrap;word-wrap:break-word;max-height:44vh;overflow:auto;color:var(--ink);
-  }
-  #toast{
-    position:fixed;left:50%;bottom:24px;transform:translate(-50%,14px);
-    background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:9px;font-size:13px;
-    opacity:0;pointer-events:none;transition:opacity .16s,transform .16s;max-width:70vw;
-    box-shadow:0 8px 24px rgba(0,0,0,.18);z-index:20;
-  }
-  #toast.on{opacity:1;transform:translate(-50%,0)}
-  #map .lane{fill:var(--lane);stroke:var(--line)}
-  #map .lane.odd{stroke-dasharray:4 3}
-  #map .ltitle{fill:var(--muted);font:600 10.5px "Segoe UI",system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase}
-  #map .lcnt{fill:var(--muted);font:10.5px "Segoe UI",system-ui,sans-serif}
-  #map .edge{stroke:var(--edge);stroke-width:1.4;fill:none}
-  #map .edge.soft{stroke-dasharray:3 3;opacity:.55}
-  #map .pt{cursor:pointer}
-  #map .pt circle{fill:var(--dot);stroke:var(--dot-ring);stroke-width:2;transition:opacity .12s}
-  #map .pt.missing circle{fill:none;stroke:var(--warn);stroke-dasharray:3 2}
-  #map .pt.parked circle{fill:var(--muted);opacity:.55}
-  #map .pt text{fill:var(--muted);font:10px "Segoe UI",system-ui,sans-serif;text-anchor:middle}
-  #map .pt:hover text{fill:var(--ink)}
-  #map .pt.sel circle{stroke:var(--ink);stroke-width:2.5}
-  #map .pt.sel text{fill:var(--ink);font-weight:600}
-  #map .pt.need circle{stroke:var(--warn);stroke-width:3}
-  #map .pt.dim{opacity:.22}
-  	@media (max-width:1100px){
-    main{grid-template-columns:250px minmax(280px,1fr) 340px}
-  }
-  @media (max-width:860px){
-    main{display:block;height:auto;overflow:auto}
-    #plans,#mid{border-right:0;border-bottom:1px solid var(--line)}
-    #plans{max-height:38vh}
-    #mid{min-height:46vh}
-    #right{padding:20px 16px 50px}
-    .folder{max-width:40vw}
-    .counts .pill.quiet{display:none}
-  }
-</style>
+<link rel="stylesheet" href="/ui/page.css">
 </head>
 <body>
 <header>
-  <div class="mark"><b>Second Brain</b><span class="stage">v1</span></div>
-  <button class="folder" id="folder" title="Change the data folder">…</button>
+  <div class="mark"><b>Second Brain</b><span class="stage">v2</span></div>
   <div class="grow"></div>
   <div class="counts">
     <button class="pill" id="cUnread" title="Show files the app cannot read">0 not read</button>
     <button class="pill warn" id="cUnsorted" title="Show items with no project">0 unsorted</button>
     <button class="pill" id="cItems" title="Show every item">0 items</button>
-    <span class="pill quiet" id="cap" title="Detail cap for one pack. Change it in app\config.json.">cap 1500</span>
+    <span class="pill quiet" id="cap" title="Detail cap for one pack">cap 1500</span>
+    <span class="pill quiet agentpill" id="agent" title="The last agent call">agent quiet</span>
   </div>
-  <button class="btn" id="theme" title="Light or dark">☾</button>
+  <button class="btn" id="today" title="Active tasks, open plans, missing items and the last changes">Today</button>
+  <button class="btn" id="settingsBtn" title="Theme, cap, plans, backup and health">Settings</button>
   <button class="btn" id="undo" title="Undo the last change">Undo</button>
 </header>
 
@@ -236,7 +29,7 @@
   </section>
 
   <section id="mid">
-    <div class="maptop">
+    <div class="maptop" id="maptop">
       <span class="mtitle">Map</span>
       <span class="muted">by</span>
       <select id="by1" title="First grouping">
@@ -252,706 +45,82 @@
         <option value="stage">stage</option>
         <option value="project">project</option>
       </select>
+      <select id="layout" title="Map layout">
+        <option value="groups">groups</option>
+        <option value="radial">radial</option>
+      </select>
       <div class="grow"></div>
+      <button class="btn small" id="zoomOut" title="Zoom out">−</button>
+      <button class="btn small" id="zoomIn" title="Zoom in">+</button>
+      <button class="btn small" id="mapFit" title="Fit the map in the window">Fit</button>
+      <label class="orbit" title="Slow orbit in the radial layout"><input type="checkbox" id="orbit"> orbit</label>
       <button class="btn small" id="showAll" hidden>Show all</button>
     </div>
     <div id="taskbar" class="taskbar" hidden></div>
+    <div id="todayview" hidden></div>
     <div id="map"></div>
   </section>
 
   <section id="right">
     <div class="dropzone" id="noitem">
-      <b>Nothing open</b>
-      Click a point in the map to open an item.<br>
-      Press Esc to close it again.
-      <div class="dz-future">Drag and drop will live here later.</div>
+      <b>Drop files here</b>
+      They are copied into <code>items\</code> and open for filing.<br>
+      Click a node in the map to open an item. Press Esc to close it.
+      <div class="dz-future">8 MB each, 20 at a time. Your original file stays where it is.</div>
     </div>
     <div id="item" hidden></div>
   </section>
 </main>
 
+<div id="dropOverlay" hidden><div>Drop files to file them</div></div>
+
+<div id="palette" class="overlay" hidden>
+  <div class="pal">
+    <input id="palInput" placeholder="Jump to an item, plan or task" autocomplete="off" spellcheck="false">
+    <div id="palList" class="pallist"></div>
+    <div class="palhint"><span>↑↓ move</span><span>Enter open</span><span>Esc close</span><span>Ctrl+K</span></div>
+  </div>
+</div>
+
+<div id="settings" class="overlay" hidden>
+  <div class="sheet">
+    <div class="sheethead"><h3>Settings</h3><button class="xbtn" id="setClose" aria-label="Close settings">×</button></div>
+    <div class="setbody">
+      <div class="setrow">
+        <label for="setTheme">Theme</label>
+        <select id="setTheme"><option value="light">Light</option><option value="dark">Dark</option></select>
+      </div>
+      <div class="setrow">
+        <label for="setCap">Detail cap</label>
+        <div class="setcol"><input id="setCap" type="number" min="100" max="50000" step="100"><span class="hint">tokens of text per pack</span></div>
+      </div>
+      <label class="check"><input type="checkbox" id="setHideDone"> Hide finished plans automatically</label>
+      <label class="check"><input type="checkbox" id="setShowHidden"> Show hidden plans</label>
+      <div class="setrow">
+        <label>Folder</label>
+        <button class="btn small" id="folder" title="Change the data folder">…</button>
+      </div>
+      <div class="setrow">
+        <label>Backup</label>
+        <div class="setcol"><button class="btn small" id="backupBtn">Back up now</button><span class="hint" id="backupMsg">A zip of items\ and app\ goes to backups\.</span></div>
+      </div>
+      <div class="healthbox">
+        <h4>Data health</h4>
+        <div id="healthList" class="healthlist">Open Settings to check.</div>
+      </div>
+    </div>
+    <div class="setfoot"><button class="btn primary" id="setSave">Save</button><span class="hint">Saved in app\config.json.</span></div>
+  </div>
+</div>
+
 <div id="toast" role="status"></div>
 <noscript><p style="padding:20px">This page needs JavaScript.</p></noscript>
 
-<script>
-const $ = (id) => document.getElementById(id);
-const el = (tag, cls, txt) => {
-  const n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (txt !== undefined && txt !== null) n.textContent = txt;
-  return n;
-};
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const cut = (s, n) => { s = String(s); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
-
-let S = null;
-let cur = null;
-let curHash = "";
-let dirty = false;
-let filter = "all";
-let busy = false;
-let stateKey = "";
-let selPlan = null;
-let selTask = null;
-let planInit = false;
-
-function toast(msg) {
-  const t = $("toast");
-  t.textContent = msg;
-  t.classList.add("on");
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove("on"), 4200);
-}
-
-async function api(path, body) {
-  const opt = body === undefined
-    ? { cache: "no-store" }
-    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
-  const r = await fetch(path, opt);
-  let d = {};
-  try { d = await r.json(); } catch (e) { /* empty body */ }
-  if (!r.ok) throw new Error(d.error || ("error " + r.status));
-  return d;
-}
-
-function visible() {
-  if (!S) return [];
-  if (filter === "unsorted") return S.items.filter((it) => !it.labels.project);
-  if (filter === "unread") return S.items.filter((it) => !!it.note);
-  return S.items;
-}
-
-function applyTheme(t) {
-  document.documentElement.dataset.theme = t;
-  $("theme").textContent = t === "dark" ? "☀" : "☾";
-  $("theme").title = t === "dark" ? "Switch to the light palette" : "Switch to the dark palette";
-}
-
-function renderBar() {
-  $("folder").textContent = S.folder;
-  $("folder").title = "Data folder: " + S.folder + " — click to change it";
-  $("cItems").textContent = S.counts.items + (S.counts.items === 1 ? " item" : " items");
-  $("cUnsorted").textContent = S.counts.unsorted + " unsorted";
-  $("cUnread").textContent = S.counts.notRead + " not read";
-  $("cItems").classList.toggle("on", filter === "all");
-  $("cUnsorted").classList.toggle("on", filter === "unsorted");
-  $("cUnread").classList.toggle("on", filter === "unread");
-  $("cUnsorted").disabled = !S.counts.unsorted;
-  $("cUnread").disabled = !S.counts.notRead;
-  $("cap").textContent = "cap " + S.cap;
-  const u = $("undo");
-  u.disabled = !S.undo;
-  u.textContent = S.undo ? "Undo · " + S.undo.label : "Undo";
-  u.title = S.undo ? "Undo: " + S.undo.label : "Nothing to undo";
-}
-
-function toggleFilter(f) {
-  filter = filter === f ? "all" : f;
-  renderBar();
-  renderMap();
-}
-
-function renderPlans() {
-  const box = $("planlist");
-  box.replaceChildren();
-  const plans = (S && S.plans) || [];
-  $("planCount").textContent = plans.length ? plans.length + (plans.length === 1 ? " plan" : " plans") : "";
-  if (!plans.length) {
-    const d = el("div", "empty", "No plans yet.");
-    d.append(el("div", "", "Ask an agent to make one, then its tasks appear here."));
-    box.append(d);
-    return;
-  }
-  for (const p of plans) {
-    const card = el("div", "plan" + (selPlan === p.plan ? " on" : ""));
-    const head = el("button", "phead");
-    head.type = "button";
-    head.title = p.plan;
-    head.onclick = () => {
-      selPlan = selPlan === p.plan ? null : p.plan;
-      selTask = null;
-      renderPlans();
-      renderTaskbar();
-      renderMap();
-    };
-    head.append(el("div", "ptitle", p.title || p.plan));
-    const meta = el("div", "pmeta");
-    if (p.project) meta.append(el("span", "chip proj", p.project));
-    else meta.append(el("span", "chip warn", "unsorted"));
-    if (p.doing) meta.append(el("span", "chip", "now: " + cut(p.doing, 26)));
-    head.append(meta);
-    const bar = el("div", "pbar");
-    const fill = el("i");
-    fill.style.width = (p.total ? Math.round((100 * p.done) / p.total) : 0) + "%";
-    bar.append(fill);
-    head.append(bar);
-    head.append(el("div", "pdone", p.done + " of " + p.total + " done"));
-    card.append(head);
-    if (selPlan === p.plan) {
-      const list = el("div", "tasks");
-      if (!p.tasks || !p.tasks.length) {
-        list.append(el("div", "pdone", "No tasks yet."));
-      }
-      for (const t of p.tasks || []) {
-        const on = selTask && selTask.plan === p.plan && selTask.id === t.id;
-        const b = el("button", "task " + t.state + (on ? " on" : ""));
-        b.type = "button";
-        b.title = t.text + (t.note ? "\n\n" + t.note : "");
-        b.onclick = () => {
-          selTask = on ? null : { plan: p.plan, id: t.id, text: t.text, items: t.items || [] };
-          renderPlans();
-          renderTaskbar();
-          renderMap();
-        };
-        b.append(el("span", "tnum", t.id));
-        const body = el("span", "ttxt", t.text);
-        if (t.items && t.items.length) body.append(el("span", "tneed", "needs " + t.items.join(", ")));
-        b.append(body);
-        b.append(el("span", "tstate", t.state === "done" ? "✓" : t.state === "doing" ? "●" : "○"));
-        list.append(b);
-      }
-      card.append(list);
-    }
-    box.append(card);
-  }
-}
-
-function renderTaskbar() {
-  const bar = $("taskbar");
-  if (!selTask) {
-    bar.hidden = true;
-    bar.replaceChildren();
-    $("showAll").hidden = true;
-    return;
-  }
-  bar.hidden = false;
-  $("showAll").hidden = false;
-  bar.replaceChildren(
-    el("span", "tb-id", selTask.id + " · " + selTask.plan),
-    el("span", "", selTask.text),
-    el("span", "tb-need", selTask.items.length ? "needs " + selTask.items.join(", ") : "this task declares no items")
-  );
-}
-
-function mapGroups() {
-  const by1 = $("by1").value, by2 = $("by2").value;
-  const groups = new Map();
-  for (const it of visible()) {
-    let k = it.labels[by1] || "";
-    if (!k) k = by1 === "project" ? "Unsorted" : "no " + by1;
-    if (!groups.has(k)) groups.set(k, []);
-    groups.get(k).push(it);
-  }
-  for (const arr of groups.values()) {
-    arr.sort((a, b) => {
-      const ka = a.labels[by2] || "~", kb = b.labels[by2] || "~";
-      if (ka !== kb) return ka.localeCompare(kb);
-      return a.name.localeCompare(b.name);
-    });
-  }
-  const names = [...groups.keys()].sort((a, b) => {
-    const sa = /^(Unsorted|no )/.test(a) ? 1 : 0, sb = /^(Unsorted|no )/.test(b) ? 1 : 0;
-    if (sa !== sb) return sa - sb;
-    return a.localeCompare(b);
-  });
-  return { groups, names };
-}
-
-function emptyMap() {
-  if (!S || !S.counts.items) return "No items yet. Drop a text or Markdown file into<br><code>" + esc(S ? S.itemsDir : "items\\") + "</code>";
-  if (filter === "unsorted") return "Every item has a project.";
-  if (filter === "unread") return "Every file can be read.";
-  return "Nothing to show.";
-}
-
-function renderMap() {
-  const wrap = $("map");
-  if (!S) return;
-  const width = Math.max(wrap.clientWidth - 4, 320);
-  const { groups, names } = mapGroups();
-  if (!names.length) {
-    wrap.innerHTML = '<div class="empty">' + emptyMap() + "</div>";
-    return;
-  }
-  const LANE = 198, GAP = 14, PAD = 14, CW = 88, CH = 52, COLS = 2;
-  let x = PAD, y = PAD, rowH = 0;
-  const lanes = [];
-  for (const n of names) {
-    const its = groups.get(n);
-    const h = 38 + Math.ceil(its.length / COLS) * CH + 6;
-    if (x + PAD + LANE > width && x > PAD) { x = PAD; y += rowH + GAP; rowH = 0; }
-    lanes.push({ name: n, x, y, w: LANE, h, items: its });
-    x += LANE + GAP;
-    rowH = Math.max(rowH, h);
-  }
-  const height = y + rowH + PAD;
-  const pos = {};
-  for (const L of lanes) {
-    L.items.forEach((it, i) => {
-      const c = i % COLS, r = Math.floor(i / COLS);
-      pos[it.name] = { x: L.x + 14 + c * CW + CW / 2, y: L.y + 40 + r * CH + 14 };
-    });
-  }
-  const need = selTask && selTask.items.length ? new Set(selTask.items.map((s) => s.toLowerCase())) : null;
-  let s = '<svg viewBox="0 0 ' + width + " " + height + '" width="100%" height="' + height + '" xmlns="http://www.w3.org/2000/svg">';
-  for (const L of lanes) {
-    s += '<g><rect class="lane' + (/^(Unsorted|no )/.test(L.name) ? " odd" : "") + '" x="' + L.x + '" y="' + L.y + '" width="' + L.w + '" height="' + L.h + '" rx="10"/>';
-    s += '<text class="ltitle" x="' + (L.x + 13) + '" y="' + (L.y + 22) + '">' + esc(cut(L.name, 22)) + "</text>";
-    s += '<text class="lcnt" x="' + (L.x + L.w - 13) + '" y="' + (L.y + 22) + '" text-anchor="end">' + L.items.length + "</text></g>";
-  }
-  for (const it of visible()) {
-    const a = pos[it.name];
-    if (!a) continue;
-    for (const ln of it.labels.link || []) {
-      const b = pos[ln];
-      if (!b || it.name.toLowerCase() > ln.toLowerCase()) continue;
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 16;
-      s += '<path class="edge" d="M' + a.x + " " + a.y + " Q" + mx + " " + my + " " + b.x + " " + b.y + '"><title>' + esc(it.name + " links " + ln) + "</title></path>";
-    }
-  }
-  // Shared area: a soft line, so the map shows more than the lanes. Only
-  // inside one lane, so a big folder does not turn into a hairball.
-  const byArea = new Map();
-  const areaIsLane = $("by1").value === "area";
-  if (!areaIsLane) {
-    for (const L of lanes) {
-      for (const it of L.items) {
-        const a = it.labels.area;
-        if (!a || !pos[it.name]) continue;
-        if (!byArea.has(a)) byArea.set(a, []);
-        byArea.get(a).push(it.name);
-      }
-    }
-  }
-  for (const [a, arr] of byArea) {
-    for (let i = 0; i < arr.length; i++) {
-      for (let j = i + 1; j < arr.length; j++) {
-        const p1 = pos[arr[i]], p2 = pos[arr[j]];
-        s += '<path class="edge soft" d="M' + p1.x + " " + p1.y + " L" + p2.x + " " + p2.y + '"><title>' + esc("area " + a) + "</title></path>";
-      }
-    }
-  }
-  for (const it of visible()) {
-    const p = pos[it.name];
-    if (!p) continue;
-    let cls = "pt";
-    if (it.labels.stage === "parked") cls += " parked";
-    if (it.missing) cls += " missing";
-    if (it.name === cur) cls += " sel";
-    const isNeed = need && need.has(it.name.toLowerCase());
-    if (need) cls += isNeed ? " need" : " dim";
-    const tip = it.name + " — " + [it.labels.project || "unsorted", it.labels.kind, it.labels.stage].filter(Boolean).join(" · ") + (isNeed ? " · needed by " + selTask.id : "");
-    s += '<g class="' + cls + '" data-name="' + esc(it.name) + '"><title>' + esc(tip) + "</title>";
-    s += '<circle cx="' + p.x + '" cy="' + p.y + '" r="8"/>';
-    s += '<text x="' + p.x + '" y="' + (p.y + 25) + '">' + esc(cut(it.name, 15)) + "</text></g>";
-  }
-  s += "</svg>";
-  wrap.innerHTML = s;
-}
-
-function field(key, title, options, value, allowAdd) {
-  const wrap = el("div", "field");
-  const lab = el("label", "", title);
-  lab.htmlFor = "f-" + key;
-  wrap.append(lab);
-  const line = el("div", "rowline");
-  const sel = document.createElement("select");
-  sel.id = "f-" + key;
-  const none = el("option", "", "—");
-  none.value = "";
-  sel.append(none);
-  for (const o of options) {
-    const op = el("option", "", o);
-    op.value = o;
-    sel.append(op);
-  }
-  sel.value = value || "";
-  sel.addEventListener("change", () => { dirty = true; });
-  line.append(sel);
-  if (allowAdd) {
-    const plus = el("button", "plus", "+");
-    plus.type = "button";
-    plus.title = "Add a new " + title.toLowerCase() + " value";
-    plus.onclick = () => addValue(key, title);
-    line.append(plus);
-  }
-  wrap.append(line);
-  return wrap;
-}
-
-function linkField(links) {
-  const wrap = el("div", "field");
-  const lab = el("label", "", "Links");
-  lab.htmlFor = "f-link";
-  wrap.append(lab);
-  const inp = document.createElement("input");
-  inp.type = "text";
-  inp.id = "f-link";
-  inp.placeholder = "other item names, comma separated";
-  inp.value = links.join(", ");
-  inp.addEventListener("input", () => { dirty = true; });
-  wrap.append(inp);
-  return wrap;
-}
-
-function renderEditor(d) {
-  $("noitem").hidden = true;
-  const box = $("item");
-  box.hidden = false;
-  box.replaceChildren();
-
-  const head = el("div", "itemhead");
-  head.append(el("h2", "", d.name));
-  const x = el("button", "xbtn", "×");
-  x.type = "button";
-  x.title = "Close this item (Esc)";
-  x.setAttribute("aria-label", "Close this item");
-  x.onclick = () => closeItem();
-  head.append(x);
-  box.append(head);
-  box.append(el("div", "sub", d.path));
-
-  if (d.missing) {
-    box.append(el("div", "note", "This file is not on disk now. Its labels are kept."));
-    const forget = el("button", "btn small", "Forget this item");
-    forget.type = "button";
-    forget.style.marginTop = "10px";
-    forget.onclick = async () => {
-      if (!window.confirm("Remove \"" + d.name + "\" from the app? The file is already gone; no file will be deleted.")) return;
-      try {
-        await api("/api/forget", { name: d.name });
-        closeItem(true);
-        await refresh();
-        toast("Forgot " + d.name);
-      } catch (e) {
-        toast(e.message);
-      }
-    };
-    box.append(forget);
-  }
-  if (d.note) box.append(el("div", "note", d.note));
-  if (!d.writable) box.append(el("div", "note", "Labels for this file type are kept in the app, not written into the file."));
-  const parked = d.labels.stage === "parked";
-  if (parked) box.append(el("div", "note", "Parked. The item stays here, but a pack sends its title only, never its text."));
-
-  const grid = el("div", "grid");
-  grid.append(field("project", "Project", S.lists.project, d.labels.project, true));
-  grid.append(field("kind", "Kind", S.lists.kind, d.labels.kind, true));
-  grid.append(field("area", "Area", S.lists.area, d.labels.area, true));
-  grid.append(field("stage", "Stage", S.lists.stage, d.labels.stage, true));
-  grid.append(linkField(d.labels.link || []));
-  box.append(grid);
-
-  const foot = el("div", "foot");
-  const save = el("button", "btn primary", "File it");
-  save.type = "button";
-  save.onclick = saveItem;
-  const arc = el("button", "btn", parked ? "Unpark" : "Archive");
-  arc.type = "button";
-  arc.title = parked ? "Set the stage back to draft, so packs may send the text" : "Set stage: parked. Packs send the title only";
-  arc.onclick = () => doArchive(d.name, !parked);
-  const hist = el("button", "btn", "History");
-  hist.type = "button";
-  hist.title = "Older copies of this file. Put any of them back.";
-  hist.onclick = () => toggleHistory(d.name);
-  foot.append(save, arc, hist);
-  if (!d.missing) {
-    const del = el("button", "btn danger", "Delete");
-    del.type = "button";
-    del.onclick = () => armDelete(d.name, del);
-    foot.append(del);
-  }
-  foot.append(el("span", "hint", "s save · j/k move · ctrl+z undo · esc clear"));
-  box.append(foot);
-  const hv = el("div", "hist");
-  hv.id = "hist";
-  hv.hidden = true;
-  box.append(hv);
-
-  const pre = el("pre", "preview");
-  pre.textContent = d.text || "";
-  box.append(pre);
-  if (d.truncated) box.append(el("div", "note", "The preview shows the first 64 KB of this file."));
-}
-
-function when(iso) {
-  if (!iso) return "old copy";
-  return new Date(iso).toLocaleString(undefined, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
-}
-
-function kb(n) {
-  return n < 1024 ? n + " B" : (n / 1024).toFixed(1) + " KB";
-}
-
-async function toggleHistory(name) {
-  const box = $("hist");
-  if (!box) return;
-  if (!box.hidden) {
-    box.hidden = true;
-    box.replaceChildren();
-    return;
-  }
-  try {
-    const d = await api("/api/versions?name=" + encodeURIComponent(name));
-    box.hidden = false;
-    box.replaceChildren(el("div", "hhead", "Saved copies · newest first"));
-    if (!d.versions || !d.versions.length) {
-      box.append(el("div", "hint", "No saved copies yet. One is made before every change."));
-      return;
-    }
-    for (const v of d.versions) {
-      const row = el("div", "hrow");
-      const txt = el("div", "htxt");
-      txt.append(el("div", "hwhen", when(v.at)), el("div", "hmeta", v.kind + " · " + kb(v.size)));
-      const b = el("button", "btn small", "Restore");
-      b.type = "button";
-      b.onclick = () => doRestore(name, v);
-      row.append(txt, b);
-      box.append(row);
-    }
-  } catch (e) {
-    toast(e.message);
-  }
-}
-
-async function doRestore(name, v) {
-  if (!window.confirm("Put the copy from " + when(v.at) + " back? The current text is saved first.")) return;
-  try {
-    await api("/api/restore", { name: name, file: v.file });
-    await refresh();
-    await openItem(name, true);
-    toast("Restored the copy from " + when(v.at));
-  } catch (e) {
-    toast(e.message);
-  }
-}
-
-function armDelete(name, btn) {
-  if (document.getElementById("del-confirm")) return;
-  const row = el("div", "confirm");
-  row.id = "del-confirm";
-  row.append(el("span", "", "Delete " + name + "? The file leaves items\\. A copy stays in app\\.versions, so Undo can put it back."));
-  const yes = el("button", "btn danger", "Yes, delete the file");
-  yes.type = "button";
-  yes.onclick = async () => {
-    try {
-      await api("/api/delete", { name: name });
-      closeItem(true);
-      await refresh();
-      toast("Deleted " + name + " — Undo can put it back");
-    } catch (e) {
-      toast(e.message);
-    }
-  };
-  const no = el("button", "btn", "Cancel");
-  no.type = "button";
-  no.onclick = () => row.remove();
-  row.append(yes, no);
-  btn.parentElement.after(row);
-}
-
-async function addValue(list, title) {
-  const v = window.prompt("New value for " + title.toLowerCase() + ":");
-  if (v === null) return;
-  const val = v.trim();
-  if (!val) return;
-  try {
-    await api("/api/list/add", { list: list, value: val });
-    await refresh();
-    if (cur) await openItem(cur, true);
-    toast("Added " + list + ": " + val);
-  } catch (e) {
-    toast(e.message);
-  }
-}
-
-async function openItem(name, quiet) {
-  try {
-    const d = await api("/api/item?name=" + encodeURIComponent(name));
-    cur = name;
-    curHash = d.hash || "";
-    dirty = false;
-    renderEditor(d);
-    renderMap();
-    if (!quiet) history.replaceState(null, "", "#" + encodeURIComponent(name));
-  } catch (e) {
-    toast(e.message);
-  }
-}
-
-function closeItem(force) {
-  // A label choice that was not filed is work. Ask before it goes.
-  if (!force && dirty && !window.confirm("Close without filing your label changes?")) return;
-  cur = null;
-  curHash = "";
-  dirty = false;
-  $("item").hidden = true;
-  $("item").replaceChildren();
-  $("noitem").hidden = false;
-  history.replaceState(null, "", location.pathname);
-  renderMap();
-}
-
-async function saveItem() {
-  if (!cur) return;
-  const lb = {
-    project: $("f-project").value,
-    kind: $("f-kind").value,
-    area: $("f-area").value,
-    stage: $("f-stage").value,
-    link: $("f-link").value.split(",").map((s) => s.trim()).filter(Boolean)
-  };
-  try {
-    await api("/api/label", { name: cur, labels: lb });
-    dirty = false;
-    await refresh();
-    await openItem(cur, true);
-    toast("Filed " + cur);
-  } catch (e) {
-    toast(e.message);
-  }
-}
-
-async function doArchive(name, on) {
-  try {
-    await api("/api/archive", { name: name, on: on });
-    await refresh();
-    if (cur === name) await openItem(name, true);
-    toast(on ? "Archived " + name + " — packs send its title only" : "Unparked " + name + " — packs may send its text");
-  } catch (e) {
-    toast(e.message);
-  }
-}
-
-async function doUndo() {
-  const what = S && S.undo ? S.undo.label : "the last change";
-  try {
-    const d = await api("/api/undo", {});
-    dirty = false;
-    await refresh();
-    if (cur && S.items.some((x) => x.name === cur)) await openItem(cur, true);
-    toast("Put back: " + (d.text || what) + (d.item && d.item !== cur ? " (" + d.item + ")" : ""));
-  } catch (e) {
-    toast(e.message);
-  }
-}
-
-async function refresh() {
-  if (busy) return;
-  busy = true;
-  try {
-    const d = await api("/api/state");
-    S = d;
-    if (S.theme && document.documentElement.dataset.theme !== S.theme) applyTheme(S.theme);
-    if (!planInit && S.plans && S.plans.length) {
-      const doing = S.plans.find((p) => (p.tasks || []).some((t) => t.state === "doing"));
-      selPlan = (doing || S.plans[S.plans.length - 1]).plan;
-      planInit = true;
-    }
-    const key = JSON.stringify([d.items, d.lists, d.plans, d.counts, d.undo, d.theme]);
-    if (key !== stateKey) {
-      stateKey = key;
-      renderBar();
-      renderPlans();
-      renderTaskbar();
-      renderMap();
-    }
-    if (cur) {
-      const it = d.items.find((x) => x.name === cur);
-      if (!it) closeItem(true);
-      else if (it.hash !== curHash && !dirty) openItem(cur, true);
-    }
-  } catch (e) {
-    toast(e.message);
-  }
-  busy = false;
-}
-
-$("cItems").onclick = () => toggleFilter("all");
-$("cUnsorted").onclick = () => toggleFilter("unsorted");
-$("cUnread").onclick = () => toggleFilter("unread");
-$("by1").onchange = renderMap;
-$("by2").onchange = renderMap;
-$("showAll").onclick = () => { selTask = null; renderPlans(); renderTaskbar(); renderMap(); };
-$("undo").onclick = doUndo;
-
-$("theme").onclick = async () => {
-  const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  applyTheme(t);
-  try {
-    await api("/api/theme", { theme: t });
-  } catch (e) {
-    applyTheme(t === "dark" ? "light" : "dark");
-    toast(e.message);
-  }
-};
-
-$("map").addEventListener("click", (e) => {
-  const g = e.target.closest(".pt");
-  if (g) openItem(g.dataset.name);
-});
-
-$("folder").onclick = async () => {
-  const p = window.prompt("Data folder:", S ? S.folder : "");
-  if (p === null || !p.trim()) return;
-  try {
-    const d = await api("/api/folder", { path: p.trim() });
-    cur = null;
-    stateKey = "";
-    await refresh();
-    toast("Data folder is now " + d.folder);
-  } catch (e) {
-    toast(e.message);
-  }
-};
-
-document.addEventListener("keydown", (e) => {
-  const t = e.target;
-  const typing = t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA");
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-    e.preventDefault();
-    doUndo();
-    return;
-  }
-  if (typing) return;
-  const v = visible();
-  const i = v.findIndex((x) => x.name === cur);
-  if (e.key === "j" && i >= 0) {
-    e.preventDefault();
-    const n = v[Math.min(i + 1, v.length - 1)];
-    if (n) openItem(n.name);
-  } else if (e.key === "k" && i >= 0) {
-    e.preventDefault();
-    const n = v[Math.max(i - 1, 0)];
-    if (n) openItem(n.name);
-  } else if (e.key === "s") {
-    e.preventDefault();
-    saveItem();
-  } else if (e.key === "Escape") {
-    closeItem();
-  }
-});
-
-let resizeTimer = 0;
-window.addEventListener("resize", () => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(renderMap, 150);
-});
-
-(async () => {
-  applyTheme("light");
-  await refresh();
-  const h = decodeURIComponent((location.hash || "").slice(1));
-  if (h && S.items.some((i) => i.name === h)) {
-    openItem(h);
-    return;
-  }
-  const first = visible().find((i) => !i.labels.project) || visible()[0];
-  if (first) openItem(first.name);
-})();
-
-setInterval(() => { if (!document.hidden) refresh(); }, 2000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
-</script>
+<script src="/ui/core.js"></script>
+<script src="/ui/plans.js"></script>
+<script src="/ui/map.js"></script>
+<script src="/ui/today.js"></script>
+<script src="/ui/item.js"></script>
+<script src="/ui/keys.js"></script>
 </body>
 </html>

@@ -3,7 +3,10 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"time"
 )
 
 var errMethod = errors.New("use POST")
@@ -28,7 +31,17 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("/api/versions", a.versions)
 	mux.HandleFunc("/api/restore", a.restore)
 	mux.HandleFunc("/api/theme", a.theme)
+	mux.HandleFunc("/api/drop", a.drop)
+	mux.HandleFunc("/api/update", a.update)
+	mux.HandleFunc("/api/new", a.newNote)
+	mux.HandleFunc("/api/search", a.search)
+	mux.HandleFunc("/api/config", a.config)
+	mux.HandleFunc("/api/plan/dismiss", a.planDismiss)
+	mux.HandleFunc("/api/backup", a.backup)
+	mux.HandleFunc("/api/health", a.health)
+	mux.HandleFunc("/api/events", a.events)
 	mux.HandleFunc("/api/tool", a.tool)
+	mux.Handle("/ui/", uiHandler())
 	mux.HandleFunc("/", a.handlePage)
 	return mux
 }
@@ -261,4 +274,190 @@ func (a *app) folder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "folder": root})
+}
+
+// drop takes files from the page and writes each one as a new item. It copies
+// the bytes; it never moves or removes the file the person dragged.
+func (a *app) drop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 80<<20)
+	if err := r.ParseMultipartForm(80 << 20); err != nil {
+		writeErr(w, fmt.Errorf("could not read the drop: %w", err))
+		return
+	}
+	files := r.MultipartForm.File["file"]
+	if len(files) == 0 {
+		writeErr(w, errors.New("no files in the drop"))
+		return
+	}
+	if len(files) > 20 {
+		writeErr(w, errors.New("drop 20 files at a time at most"))
+		return
+	}
+	for _, fh := range files {
+		if fh.Size > maxReadBytes {
+			writeErr(w, fmt.Errorf("%s is %.1f MB. The limit is 8 MB", fh.Filename, float64(fh.Size)/(1<<20)))
+			return
+		}
+	}
+	out := make([]string, 0, len(files))
+	for _, fh := range files {
+		f, err := fh.Open()
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		data, err := io.ReadAll(io.LimitReader(f, maxReadBytes+1))
+		_ = f.Close()
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if len(data) > maxReadBytes {
+			writeErr(w, fmt.Errorf("%s is larger than 8 MB", fh.Filename))
+			return
+		}
+		name, err := a.store.CreateItem(fh.Filename, data)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		out = append(out, name)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "items": out})
+}
+
+func (a *app) update(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+		Text string `json:"text"`
+		Hash string `json:"hash"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := a.store.UpdateText(req.Name, req.Text, req.Hash); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *app) newNote(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	var req struct {
+		Title string `json:"title"`
+		Text  string `json:"text"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	name, err := a.store.CreateNote(req.Title, req.Text)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})
+}
+
+func (a *app) search(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("q")
+	writeJSON(w, http.StatusOK, map[string]any{"hits": a.store.Search(q, 50)})
+}
+
+func (a *app) config(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	var req struct {
+		Cap      int    `json:"cap"`
+		HideDone *bool  `json:"hideDone"`
+		Theme    string `json:"theme"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := a.store.SetConfig(req.Cap, req.HideDone, req.Theme); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *app) planDismiss(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+		On   bool   `json:"on"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := a.store.DismissPlan(req.Name, req.On); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *app) backup(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	path, err := a.store.Backup()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "path": path})
+}
+
+func (a *app) health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"rows": a.store.Health()})
+}
+
+// events keeps the page current without a poll. A write sends one line; the
+// page then reads /api/state once. The 15 s poll is the fallback.
+func (a *app) events(w http.ResponseWriter, r *http.Request) {
+	f, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, errors.New("streaming is not available"))
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	ch := a.store.Hub().Subscribe()
+	defer a.store.Hub().Unsubscribe(ch)
+	fmt.Fprint(w, "retry: 3000\n\n")
+	f.Flush()
+	tick := time.NewTicker(25 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-tick.C:
+			fmt.Fprint(w, ": ping\n\n")
+			f.Flush()
+		case ev := <-ch:
+			fmt.Fprintf(w, "data: %s\n\n", ev)
+			f.Flush()
+		}
+	}
 }
