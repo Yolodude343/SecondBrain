@@ -171,7 +171,7 @@ Open:
 - **The window size saves on a clean close.** The live test resized to 1200x760, waited, closed, and `app/config.json` held both values. A force-kill does not save.
 - **The page UI is checked.** Folder select, Settings folder rows, task check, remove and Undo, and pack preview all worked in the preview tab.
 - **The 20-file gate.** A useful pack needs a plan task that declares items. The 25-file run is in `items\build-plan.md`.
-- **The 12 changes** are part built. Shipped: Open in Explorer/copy path, folder health, keys, plan progress, window size, per-folder locks, global Undo, one backup. Not done: decision trail in Today, bulk label, agent run group, plan filters. Map waits for images.
+- **The 12 changes** are part built. Shipped: decision and question trail, new-since-last-visit marks, plan order with next task, Open in Explorer/copy path, folder health, keys, window size, per-folder locks, global Undo, one backup. Not done: bulk label, agent run group, plan filters. Map waits for images.
 - **The word matcher drops words under 3 letters**, so a label like `ui` cannot match a need word. This is intentional but surprising.
 
 ## How this project works

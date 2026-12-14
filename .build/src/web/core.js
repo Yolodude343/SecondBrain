@@ -36,6 +36,13 @@ let today = false;
 let showHidden = false;
 try { showHidden = localStorage.getItem("sb.showHidden") === "1"; } catch (e) { showHidden = false; }
 
+// The previous visit, for the new marks. This load is the next visit.
+let lastVisit = 0;
+try {
+  lastVisit = Number(localStorage.getItem("sb.lastVisit")) || 0;
+  localStorage.setItem("sb.lastVisit", String(Date.now()));
+} catch (e) { lastVisit = 0; }
+
 let mapPins = {};
 try { mapPins = JSON.parse(localStorage.getItem("sb.pins") || "{}") || {}; } catch (e) { mapPins = {}; }
 let mapView = { x: 0, y: 0, z: 1, layout: "groups", fitKey: "" };

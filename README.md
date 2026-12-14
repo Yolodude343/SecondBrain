@@ -69,7 +69,7 @@ Open a plan to:
 - Click **×** on a task to remove it.
 - **Remove plan**: the plan record goes; the note stays in `items\` as a note. **Undo** brings the plan back.
 
-Every task change is one Undo step.
+Plans with work in progress come first and show the next task. Every task change is one Undo step.
 
 ## Packs
 
@@ -110,7 +110,9 @@ Press **Ctrl+K** to jump.
 
 The **Today** button shows one view:
 
-- active tasks and open plans;
+- active tasks and open plans, with the next task on each plan;
+- open decisions and questions, linked to the project and the plan with that project;
+- files changed since your last visit;
 - files the app knows but cannot find;
 - items with no project;
 - the last 12 changes;

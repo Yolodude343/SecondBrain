@@ -27,6 +27,11 @@ function goTask(plan, id) {
   renderTaskbar();
 }
 
+function openFromToday(name) {
+  setToday(false);
+  openItem(name);
+}
+
 function todayRow(label, meta, run) {
   const b = el("button", "trow");
   b.type = "button";
@@ -53,6 +58,8 @@ function renderToday() {
   const head = el("div", "thead");
   head.append(el("h2", "", "Today"));
   head.append(el("span", "hint", new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })));
+  const fresh = (S.items || []).filter((i) => lastVisit > 0 && i.mod > lastVisit).length;
+  if (fresh) head.append(el("span", "tpill", fresh + " new since your last visit"));
   box.append(head);
 
   const grid = el("div", "tgrid");
@@ -91,11 +98,21 @@ function renderToday() {
     return b;
   });
 
+  const trail = (kind) => (S.items || []).filter((i) => i.labels.kind === kind && i.labels.stage !== "parked");
+  const trailRows = (kind) => trail(kind).map((i) => {
+    const p = (S.plans || []).find((x) => x.project && x.project === i.labels.project);
+    return todayRow(
+      i.name,
+      [i.labels.project || "unsorted", p ? p.title || p.plan : "no matching plan", i.labels.stage].filter(Boolean).join(" · "),
+      () => openFromToday(i.name)
+    );
+  });
+
   const missing = (S.items || []).filter((i) => i.missing);
   const missingRows = missing.map((i) => todayRow(
     i.name,
     "indexed, not on disk. Its labels are kept.",
-    () => openItem(i.name)
+    () => openFromToday(i.name)
   ));
 
   const unsorted = (S.items || []).filter((i) => !i.labels.project);
@@ -115,7 +132,7 @@ function renderToday() {
     (r.who || "app") + " · " + ago(r.at) + (r.note ? " · " + cut(r.note, 70) : ""),
     () => {
       const it = (S.items || []).find((x) => x.name === r.item);
-      if (it) openItem(it.name);
+      if (it) openFromToday(it.name);
       else toast(r.note || r.action);
     }
   ));
@@ -137,6 +154,8 @@ function renderToday() {
   grid.append(
     tcard("Active tasks", active.length, activeRows, "No task is being worked on.", false),
     tcard("Open plans", open.length, openRows, "No open plan with tasks.", false),
+    tcard("Decisions", trail("decision").length, trailRows("decision"), "No decision note is open.", false),
+    tcard("Questions", trail("question").length, trailRows("question"), "No question note is open.", false),
     tcard("Missing files", missing.length, missingRows, "Every indexed file is on disk.", false),
     tcard("Unsorted", unsorted.length, unsortedRows, "Nothing waits for a project.", false),
     tcard("Last changes", (S.recent || []).length, recent, "No changes yet.", true),

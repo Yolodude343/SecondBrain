@@ -208,6 +208,7 @@ pre.preview{
 #map .node rect.bg{fill:var(--panel);stroke:var(--line-2);stroke-width:1}
 #map .node text{fill:var(--ink);font:11.5px "Segoe UI",system-ui,sans-serif;pointer-events:none}
 #map .node .mark{stroke:none}
+#map .node .freshdot{fill:var(--accent);stroke:var(--panel);stroke-width:1.5}
 #map .node:hover rect.bg,#map .node:focus rect.bg{stroke:var(--accent);stroke-width:1.6}
 #map .node.sel rect.bg{stroke:var(--ink);stroke-width:2.2}
 #map .node.missing rect.bg{stroke:var(--warn);stroke-dasharray:4 2}

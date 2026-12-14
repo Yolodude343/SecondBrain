@@ -247,6 +247,7 @@ function renderMap() {
     let cls = "node";
     if (it.labels.stage === "parked") cls += " parked";
     if (it.missing) cls += " missing";
+    if (lastVisit > 0 && it.mod > lastVisit) cls += " fresh";
     if (it.name === cur) cls += " sel";
     if (need && need.has(it.name.toLowerCase())) cls += " need";
     if (dim.has(it.name.toLowerCase())) cls += " dim";
@@ -255,6 +256,7 @@ function renderMap() {
     s += "<title>" + esc(tip) + "</title>";
     s += '<rect class="bg" x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '" rx="9"/>';
     s += '<rect class="pbar" x="' + (p.x + 7) + '" y="' + (p.y + 2) + '" width="' + Math.max(8, p.w - 14) + '" height="3" rx="1.5" fill="' + projectColor(it.labels.project) + '"/>';
+    if (lastVisit > 0 && it.mod > lastVisit) s += '<circle class="freshdot" cx="' + (p.x + p.w - 8) + '" cy="' + (p.y + 8) + '" r="3.5"/>';
     const mx = p.x + 14, my = p.y + 15;
     const col = kindColor(it.labels.kind);
     const mi = Math.max(0, ((S.lists.kind || []).indexOf(it.labels.kind)));

@@ -10,7 +10,8 @@ function renderPlans() {
   box.replaceChildren();
   if (!S) return;
   const all = S.plans || [];
-  const plans = all.filter(planOnScreen);
+  const rank = (p) => p.dismissed ? 4 : p.doing ? 0 : p.total > 0 && p.done === p.total ? 3 : p.total > 0 ? 1 : 2;
+  const plans = all.filter(planOnScreen).sort((a, b) => rank(a) - rank(b) || String(a.title || a.plan).localeCompare(String(b.title || b.plan)));
   const hidden = all.length - plans.length;
   $("planCount").textContent = plans.length
     ? plans.length + (plans.length === 1 ? " plan" : " plans") + (hidden ? " · " + hidden + " hidden" : "")
@@ -45,6 +46,10 @@ function renderPlans() {
     else meta.append(el("span", "chip warn", "unsorted"));
     if (p.doing) meta.append(el("span", "chip", "now: " + cut(p.doing, 26)));
     else if (p.total > 0 && p.done === p.total) meta.append(el("span", "chip", "done"));
+    else {
+      const next = (p.tasks || []).find((t) => t.state !== "done");
+      if (next) meta.append(el("span", "chip", "next: " + cut(next.text, 26)));
+    }
     head.append(meta);
     const bar = el("div", "pbar");
     const fill = el("i");
