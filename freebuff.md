@@ -11,7 +11,7 @@ Written 14 December 2026, after v3.0.0 and the new node map. Read this file firs
 - **The live copy test** had two folders, a scoped pack, a cross-folder Undo, and one zip backup. No file was lost.
 - **The page UI was seen in the preview.** Two folders switched; task check, Undo, remove and Undo worked; Settings showed both folder rows; the pack preview returned 227 tokens. A real preview click did not open Settings, but a script click did; this looks like the preview window, not the page.
 - **The node map is built.** It is one dark constellation per first sort value (project by default), with a node for each second sort value (kind by default). A click goes in a layer: the first two sorts, then the labels that are left, then files. The default order is project, kind, area, stage. Breadcrumb, Back, Backspace, pan, zoom and Fit work. A 34-file, three-project test showed four clusters; an eight-kind test showed eight. The real 5-item folder showed one project cluster and the full four-layer path to `app-spec.md`.
-- **`gh` is installed and logged in.** `C:\Program Files\GitHub CLI\gh.exe` reports 2.106.1 and is logged in as `Yolodude343`. The token has `gist`, `repo` and `workflow`; it lacks `read:org`, so `gh` shows a warning. The release does not need that scope. The repo is private until the release step. The zip was rebuilt after the README fix: 5,384,530 bytes, SHA-256 `ddfc093dbceab9037163e940724115c57bc8be0fa1536ac1527e2a98e15faeb1`. The zip was unpacked in a clean folder; its exe answered ping 3.0.0 and stopped.
+- **`gh` is installed and logged in.** `C:\Program Files\GitHub CLI\gh.exe` reports 2.106.1 and is logged in as `Yolodude343`. The token has `gist`, `repo` and `workflow`; it lacks `read:org`, so `gh` shows a warning. The release does not need that scope. The release is public at https://github.com/Yolodude343/SecondBrain/releases/tag/v3.0.0. The old history is in the private archive `Yolodude343/SecondBrain-private-archive`. The zip was rebuilt after the README fix: 5,384,530 bytes, SHA-256 `ddfc093dbceab9037163e940724115c57bc8be0fa1536ac1527e2a98e15faeb1`. The public zip was unpacked in a clean folder; its exe answered ping 3.0.0 and stopped.
 - **The 20-file gate is still open.** A task-sized pack with declared items is needed.
 
 ## Read these first
@@ -167,7 +167,7 @@ Built:
 Open:
 
 - **The node map is done.** The user gave four reference images and the hierarchy. The map uses the first sort for its clusters, the second for their nodes, then the labels that are left, then files. The layout was tested with 5 real items and with 34 test items across three projects.
-- **The release is ready.** `gh` is logged in as `Yolodude343`. The repo is private. The release steps are: commit the source, push `main`, tag `v3.0.0`, make the repo public, upload the zip and `SHA256.txt`, then test the download. The zip is 5,384,530 bytes, SHA-256 `ddfc093dbceab9037163e940724115c57bc8be0fa1536ac1527e2a98e15faeb1`.
+- **Release v3.0.0 is live.** https://github.com/Yolodude343/SecondBrain/releases/tag/v3.0.0. The repo is public. The old history is in the private archive `Yolodude343/SecondBrain-private-archive`. The zip is 5,384,530 bytes, SHA-256 `ddfc093dbceab9037163e940724115c57bc8be0fa1536ac1527e2a98e15faeb1`. The public asset was downloaded and matched.
 - **The window size saves on a clean close.** The live test resized to 1200x760, waited, closed, and `app/config.json` held both values. A force-kill does not save.
 - **The page UI is checked.** Folder select, Settings folder rows, task check, remove and Undo, and pack preview all worked in the preview tab.
 - **The 20-file gate.** A useful pack needs a plan task that declares items. The 25-file run is in `items\build-plan.md`.
@@ -188,6 +188,6 @@ Open:
 1. `curl -s http://127.0.0.1:7777/api/ping`. If empty, start `SecondBrain.exe --no-open`.
 2. Read `items\app-spec.md`, `items\build-plan.md` and `items\v3-app-use-report.md`.
 3. Check the node map in the preview: project clusters, kind nodes, drill to files, Back, breadcrumb, pan and zoom.
-4. `gh` is logged in as `Yolodude343`. If a command needs org data, run `gh auth refresh -h github.com -s read:org`.
-5. Release steps: push `main`, tag `v3.0.0`, make the repo public, upload `dist\SecondBrain-3.0.0-win64.zip` and `dist\SHA256.txt`, then test the download.
+4. `gh` is logged in as `Yolodude343`. The v3.0.0 release is live.
+5. The v3 plan is 9 of 9. The 20-file gate is still open.
 6. Run a task-sized pack on the real 25-file set and close the 20-file gate.
