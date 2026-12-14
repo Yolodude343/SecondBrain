@@ -1,8 +1,6 @@
 # Private data: notes, index, log, undo, saved copies.
 /app/
 /items/*
-!/items/app-spec.md
-!/items/build-plan.md
 
 # Build output and tools.
 /SecondBrain.exe
