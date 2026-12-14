@@ -46,17 +46,14 @@
         <option value="stage">stage</option>
         <option value="project">project</option>
       </select>
-      <select id="layout" title="Map layout">
-        <option value="groups">groups</option>
-        <option value="radial">radial</option>
-      </select>
       <div class="grow"></div>
+      <button class="btn small" id="mapBack" title="Go up one group" disabled>← Back</button>
       <button class="btn small" id="zoomOut" title="Zoom out">−</button>
       <button class="btn small" id="zoomIn" title="Zoom in">+</button>
       <button class="btn small" id="mapFit" title="Fit the map in the window">Fit</button>
-      <label class="orbit" title="Slow orbit in the radial layout"><input type="checkbox" id="orbit"> orbit</label>
       <button class="btn small" id="showAll" hidden>Show all</button>
     </div>
+    <div id="crumbs" class="crumbs"></div>
     <div id="taskbar" class="taskbar" hidden></div>
     <div id="todayview" hidden></div>
     <div id="map"></div>
@@ -66,7 +63,7 @@
     <div class="dropzone" id="noitem">
       <b>Drop files here</b>
       They are copied into <code>items\</code> and open for filing.<br>
-      Click a node in the map to open an item. Press Esc to close it.
+      Click a file node in the map to open it. Click a group node to go in. Press Esc to close an item.
       <div class="dz-future">8 MB each, 20 at a time. Your original file stays where it is.</div>
     </div>
     <div id="item" hidden></div>

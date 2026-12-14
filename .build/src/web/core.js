@@ -43,12 +43,10 @@ try {
   localStorage.setItem("sb.lastVisit", String(Date.now()));
 } catch (e) { lastVisit = 0; }
 
-let mapPins = {};
-try { mapPins = JSON.parse(localStorage.getItem("sb.pins") || "{}") || {}; } catch (e) { mapPins = {}; }
-let mapView = { x: 0, y: 0, z: 1, layout: "groups", fitKey: "" };
-let mapIsolate = null;
+let mapView = { x: 0, y: 0, z: 1, fitKey: "" };
+let mapPath = [];
 let mapPan = null;
-let mapDrag = null;
+let mapTap = null;
 let mapMoved = false;
 let mapContent = { w: 800, h: 600 };
 let mapDim = new Set();
@@ -102,6 +100,8 @@ async function switchFolder(path) {
     await api("/api/folder/active", { path: path });
     cur = null;
     stateKey = "";
+    mapPath = [];
+    mapView.fitKey = "";
     closeItem(true);
     await refresh();
     toast("Folder: " + (S.folderName || path));
@@ -157,7 +157,7 @@ function renderBar() {
 
 function updateShowAll() {
   const b = $("showAll");
-  if (b) b.hidden = !(selTask || mapIsolate);
+  if (b) b.hidden = !selTask;
 }
 
 function toggleFilter(f) {
@@ -174,6 +174,8 @@ async function refresh() {
     const d = await api("/api/state");
     if (lastActive && d.active && d.active !== lastActive) {
       cur = null;
+      mapPath = [];
+      mapView.fitKey = "";
       closeItem(true);
       stateKey = "";
     }

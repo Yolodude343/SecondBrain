@@ -1,17 +1,17 @@
 # Second Brain — handoff for the next conversation
 
-Written 13 December 2026, after v3.0.0. Read this file first.
+Written 14 December 2026, after v3.0.0 and the new node map. Read this file first.
 
 ## Where v3 stands
 
 - **v3.0.0 is built.** One file: `D:\SecondBrain\SecondBrain.exe` (12.4 MB). It opens its own WebView2 window; the browser is the fallback.
 - **Multi-folder works.** `app\folders.json` lists the folders. Each folder is a full brain. The v2 folder migrated with no file move: 5 items and 1 plan stayed.
 - **One global Undo.** `app\undo-all.json` holds the 50 steps; each step names its folder. The old `app\undo.json` became `undo.v2.json`.
-- **71 Go tests pass** in about 3 s. `go vet`, `gofmt` and seven `node --check` runs are clean.
+- **71 Go tests pass** in about 3 s. `go vet`, `gofmt` and six `node --check` runs are clean.
 - **The live copy test** had two folders, a scoped pack, a cross-folder Undo, and one zip backup. No file was lost.
 - **The page UI was seen in the preview.** Two folders switched; task check, Undo, remove and Undo worked; Settings showed both folder rows; the pack preview returned 227 tokens. A real preview click did not open Settings, but a script click did; this looks like the preview window, not the page.
-- **The map is not changed.** It waits for the user's reference images.
-- **The GitHub release is not uploaded.** The repo `Yolodude343/SecondBrain` is private; `gh` is not installed. `dist/SecondBrain-3.0.0-win64.zip` (5.2 MB) and its SHA-256 are ready.
+- **The node map is built.** It is one dark constellation per first sort value (project by default), with a node for each second sort value (kind by default). A click goes in a layer: project, kind, area, stage, then files. Breadcrumb, Back, Backspace, pan, zoom and Fit work. A 34-file, three-project test showed four clusters; an eight-kind test showed eight. The real 5-item folder showed one project cluster and the full four-layer path to `app-spec.md`.
+- **`gh` is installed and logged in.** `C:\Program Files\GitHub CLI\gh.exe` reports 2.106.1 and is logged in as `Yolodude343`. The token has `gist`, `repo` and `workflow`; it lacks `read:org`, so `gh` shows a warning. The release does not need that scope. The repo is private until the release step. The zip was rebuilt after the README fix: 5,384,538 bytes, SHA-256 `275f39c1509ab7f63304aa86b5cb48a54adbd6ddda2b8dedb4a0c685052688d5`. The zip was unpacked in a clean folder; its exe answered ping 3.0.0 and stopped.
 - **The 20-file gate is still open.** A task-sized pack with declared items is needed.
 
 ## Read these first
@@ -84,7 +84,7 @@ SecondBrain.exe --port 7788               another port for this run
 | `window_windows.go` | 100 | WebView2 window, size, close |
 | `mcp.go` | 270 | stdio JSON-RPC, proxy, folder/version guard |
 | `main.go` | 200 | flags, single instance, window or browser, log |
-| `web/` | 1,760 | the page: core, plans, map, today, item, keys, css |
+| `web/` | 2,706 | the page: core, plans, map, today, item, keys, css |
 
 New files: `manager.go`, `window_windows.go`, `window_other.go`, `dialog_windows.go`, `dialog_other.go`, `lock_windows.go`, `lock_other.go`, `reveal_windows.go`, `reveal_other.go`, `v3_test.go`.
 
@@ -166,12 +166,12 @@ Built:
 
 Open:
 
-- **The map** waits for 2–4 reference images. The plan is a stage flow by project, plan progress, agent marks, new dots.
-- **The release** needs the repo public and an upload method. `gh` is not installed. The zip and SHA are in `dist\`.
+- **The node map is done.** The user gave four reference images and the hierarchy. The map uses the first sort for its clusters, the second for their nodes, then the labels that are left, then files. The layout was tested with 5 real items and with 34 test items across three projects.
+- **The release is ready.** `gh` is logged in as `Yolodude343`. The repo is private. The release steps are: commit the source, push `main`, tag `v3.0.0`, make the repo public, upload the zip and `SHA256.txt`, then test the download. The zip is 5,384,538 bytes, SHA-256 `275f39c1509ab7f63304aa86b5cb48a54adbd6ddda2b8dedb4a0c685052688d5`.
 - **The window size saves on a clean close.** The live test resized to 1200x760, waited, closed, and `app/config.json` held both values. A force-kill does not save.
 - **The page UI is checked.** Folder select, Settings folder rows, task check, remove and Undo, and pack preview all worked in the preview tab.
 - **The 20-file gate.** A useful pack needs a plan task that declares items. The 25-file run is in `items\build-plan.md`.
-- **The 12 changes** are part built. Shipped: decision and question trail, new-since-last-visit marks, plan order with next task, Open in Explorer/copy path, folder health, keys, window size, per-folder locks, global Undo, one backup. Not done: bulk label, agent run group, plan filters. Map waits for images.
+- **The 12 changes** are part built. Shipped: decision and question trail, new-since-last-visit marks, plan order with next task, Open in Explorer/copy path, folder health, keys, window size, per-folder locks, global Undo, one backup, and the node map. Not done: bulk label, agent run group, plan filters.
 - **The word matcher drops words under 3 letters**, so a label like `ui` cannot match a need word. This is intentional but surprising.
 
 ## How this project works
@@ -187,7 +187,7 @@ Open:
 
 1. `curl -s http://127.0.0.1:7777/api/ping`. If empty, start `SecondBrain.exe --no-open`.
 2. Read `items\app-spec.md`, `items\build-plan.md` and `items\v3-app-use-report.md`.
-3. Ask for the 2–4 map images. Do not write map code before the mock is approved.
-4. With the user's OK, make the repo public, push the v3 tag, upload `dist\SecondBrain-3.0.0-win64.zip`, and test the download in a clean folder.
-5. Check the page UI in a browser: folder select, Settings folder rows, + Task, task circle, preview.
+3. Check the node map in the preview: project clusters, kind nodes, drill to files, Back, breadcrumb, pan and zoom.
+4. `gh` is logged in as `Yolodude343`. If a command needs org data, run `gh auth refresh -h github.com -s read:org`.
+5. Release steps: push `main`, tag `v3.0.0`, make the repo public, upload `dist\SecondBrain-3.0.0-win64.zip` and `dist\SHA256.txt`, then test the download.
 6. Run a task-sized pack on the real 25-file set and close the 20-file gate.

@@ -114,8 +114,20 @@ section{min-height:0;min-width:0}
   border-radius:7px;font-size:12px;outline:none;
 }
 .maptop select:focus{border-color:var(--accent)}
-.orbit{display:flex;align-items:center;gap:4px;font-size:11.5px;color:var(--muted);white-space:nowrap}
 .muted{color:var(--muted);font-size:12px}
+.maphint{color:var(--muted);font-size:11px;margin-left:8px;white-space:nowrap}
+.crumbs{
+  display:flex;align-items:center;gap:2px;padding:4px 10px;min-height:32px;
+  border-bottom:1px solid var(--line);background:var(--panel);overflow:auto;white-space:nowrap;
+}
+.crumbs[hidden]{display:none}
+.crumb{
+  border:0;background:none;color:var(--muted);padding:3px 6px;border-radius:6px;
+  cursor:pointer;font-size:12px;line-height:1.3;
+}
+.crumb:hover{background:var(--accent-soft);color:var(--accent)}
+.crumb.on{color:var(--ink);font-weight:650}
+.crumbs .sep{color:var(--line-2);font-size:11px;padding:0 1px}
 .taskbar{
   display:flex;align-items:baseline;gap:9px;flex-wrap:wrap;
   padding:8px 14px;background:var(--accent-soft);border-bottom:1px solid var(--line);
@@ -196,34 +208,62 @@ pre.preview{
 }
 #toast.on{opacity:1;transform:translate(-50%,0)}
 
-/* Map */
-#map .lane{fill:var(--lane);stroke:var(--line)}
-#map .lane.odd{stroke-dasharray:4 3}
-#map .ltitle{fill:var(--muted);font:600 10.5px "Segoe UI",system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase}
-#map .lcnt{fill:var(--muted);font:10.5px "Segoe UI",system-ui,sans-serif}
-#map .edge{stroke:var(--edge);stroke-width:1.3;fill:none}
-#map .edge.soft{stroke-dasharray:3 4;opacity:.4}
-#map .edge.hot{stroke:var(--accent);stroke-width:2.4;opacity:1}
+/* Map: a dark constellation. Labels sit above each point, like the reference. */
+#map{
+  --map-ink:#dbe8ff; --map-muted:#8ea9ce; --map-edge:rgba(112,166,255,.27);
+  background:
+    radial-gradient(900px 520px at 20% 24%, rgba(46,116,255,.17), transparent 62%),
+    radial-gradient(760px 460px at 82% 72%, rgba(14,165,233,.13), transparent 62%),
+    radial-gradient(620px 340px at 62% 4%, rgba(148,92,255,.09), transparent 64%),
+    linear-gradient(180deg,#050a16 0%,#071225 58%,#040914 100%);
+}
+#map::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse at center, transparent 55%, rgba(1,4,10,.55) 100%);
+}
+#map svg{display:block;width:100%;height:100%;position:relative;z-index:1}
+#map .star{pointer-events:none}
+#map .bokeh{pointer-events:none;filter:blur(14px)}
+#map .clusterhalo{pointer-events:none}
+#map .edge{stroke:rgba(112,166,255,.34);stroke-width:1.1;fill:none;stroke-linecap:round;pointer-events:none}
+#map .edge.soft{stroke:rgba(103,216,255,.34);stroke-width:.9;stroke-dasharray:2 5;opacity:.65}
+#map .edge.hot{stroke:#9fddff;stroke-width:1.8;opacity:1;filter:drop-shadow(0 0 3px rgba(120,210,255,.85))}
 #map .node{cursor:pointer;outline:none}
-#map .node rect.bg{fill:var(--panel);stroke:var(--line-2);stroke-width:1}
-#map .node text{fill:var(--ink);font:11.5px "Segoe UI",system-ui,sans-serif;pointer-events:none}
-#map .node .mark{stroke:none}
-#map .node .freshdot{fill:var(--accent);stroke:var(--panel);stroke-width:1.5}
-#map .node:hover rect.bg,#map .node:focus rect.bg{stroke:var(--accent);stroke-width:1.6}
-#map .node.sel rect.bg{stroke:var(--ink);stroke-width:2.2}
-#map .node.missing rect.bg{stroke:var(--warn);stroke-dasharray:4 2}
-#map .node.parked{opacity:.55}
-#map .node.need rect.bg{stroke:var(--warn);stroke-width:2.6}
-#map .node.dim{opacity:.16}
-#map .node.dim text{fill:var(--muted)}
-#map .glabel{fill:var(--muted);font:600 12px "Segoe UI",system-ui,sans-serif;text-anchor:middle}
-#map .gdot{fill:var(--accent);opacity:.8}
-.orbit #spin{animation:orbit 70s linear infinite;transform-box:fill-box;transform-origin:center}
-#map.orbit:hover #spin{animation-play-state:paused}
-@keyframes orbit{to{transform:rotate(360deg)}}
+#map .node .hit{fill:transparent;stroke:none}
+#map .node .halo{opacity:.12;pointer-events:none}
+#map .node .dot{stroke:rgba(3,9,20,.65);stroke-width:1;pointer-events:none;filter:drop-shadow(0 0 5px rgba(120,190,255,.35))}
+#map .node .ring{opacity:.46;pointer-events:none}
+#map .node .ring.inner{opacity:.25}
+#map .node text{fill:var(--map-ink);font:12px "Segoe UI",system-ui,sans-serif;pointer-events:none;paint-order:stroke;stroke:rgba(3,8,18,.55);stroke-width:1.1px;stroke-linejoin:round}
+#map .node text.nlabel{letter-spacing:.01em}
+#map .node text.nsub{fill:var(--map-muted);font-size:9px;letter-spacing:.09em;text-transform:uppercase;stroke-width:.8px}
+#map .node.hub text.nlabel{fill:#f4f9ff;font-size:15px;font-weight:650;letter-spacing:.015em}
+#map .node.hub text.nsub{fill:#9dbbdf;font-size:9px}
+#map .node.group text.nlabel{fill:#dfeaff;font-weight:600}
+#map .node.file text.nlabel{fill:#c6daf6;font-size:11.5px}
+#map .node:hover .dot,#map .node:focus .dot{stroke:#fff;stroke-width:1.5;filter:drop-shadow(0 0 7px rgba(180,225,255,.75))}
+#map .node:hover text.nlabel,#map .node:focus text.nlabel{fill:#fff}
+#map .node.sel text.nlabel{fill:#fff;font-weight:650}
+#map .node.sel .selring{stroke:#fff;stroke-width:1.4;opacity:.9}
+#map .node.fresh .pulse{stroke-width:1;opacity:.5;animation:mappulse 3.4s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+#map .node.fresh .halo{opacity:.18}
+#map .node.need .needring{stroke:#ffd166;stroke-width:1.5;opacity:.9}
+#map .node.missing .dot{stroke:#ffb26b;stroke-dasharray:2 2;stroke-width:1.6}
+#map .node.missing .ring{stroke:#ffb26b;stroke-dasharray:3 3;opacity:.7}
+#map .node.parked{opacity:.5}
+#map .node.dim{opacity:.13}
+#map .node.dim text{fill:#9ab1d2}
+#map .node.hub{cursor:pointer}
+#map .node.hub .hit{fill:transparent}
+#map .mapempty{
+  position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  text-align:center;padding:30px;color:#a8c0e2;font-size:13px;line-height:1.7;z-index:2;
+}
+#map .mapempty code{background:rgba(120,170,255,.14);border-radius:5px;padding:1px 6px;font-size:12px;color:#dbe8ff}
+@keyframes mappulse{0%,100%{opacity:.18}50%{opacity:.55}}
 @media (prefers-reduced-motion:reduce){
   .task.doing .tstate{animation:none}
-  .orbit #spin{animation:none}
+  #map .node.fresh .pulse{animation:none}
 }
 
 /* Today */

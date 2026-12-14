@@ -325,11 +325,19 @@ $("packPrev").onclick = previewPack;
 $("folderAdd").onclick = addFolder;
 $("folderSel").onchange = () => switchFolder($("folderSel").value);
 $("undo").onclick = doUndo;
-$("by1").onchange = renderMap;
-$("by2").onchange = renderMap;
+function mapOtherSort(value) {
+  return value === "kind" ? "project" : "kind";
+}
+$("by1").onchange = () => {
+  if ($("by2").value === $("by1").value) $("by2").value = mapOtherSort($("by1").value);
+  mapResetPath();
+};
+$("by2").onchange = () => {
+  if ($("by2").value === $("by1").value) $("by2").value = mapOtherSort($("by1").value);
+  mapResetPath();
+};
 $("showAll").onclick = () => {
   selTask = null;
-  mapIsolate = null;
   renderPlans();
   renderTaskbar();
   renderMap();
@@ -377,6 +385,14 @@ document.addEventListener("keydown", (e) => {
       closeSettings();
       return;
     }
+    if (cur) {
+      closeItem();
+      return;
+    }
+    if (mapPath.length) {
+      mapBack();
+      return;
+    }
     closeItem();
     return;
   }
@@ -397,6 +413,11 @@ document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && /^[1-9]$/.test(e.key) && S && S.folders && S.folders[Number(e.key) - 1]) {
     e.preventDefault();
     switchFolder(S.folders[Number(e.key) - 1].path);
+    return;
+  }
+  if (e.key === "Backspace" && mapPath.length) {
+    e.preventDefault();
+    mapBack();
     return;
   }
   const v = visible();
@@ -420,7 +441,7 @@ document.addEventListener("keydown", (e) => {
     doUndo();
   } else if (e.key === "?") {
     e.preventDefault();
-    toast("n new note · f file · u undo · ctrl+k jump · ctrl+1..9 folder · esc close");
+    toast("n new note · f file · u undo · ctrl+k jump · ctrl+1..9 folder · click a group to go in · backspace up · esc close");
   }
 });
 
@@ -432,9 +453,6 @@ window.addEventListener("resize", () => {
 
 (async () => {
   applyTheme("light");
-  try { $("layout").value = localStorage.getItem("sb.layout") || "groups"; } catch (e) { /* ignore */ }
-  try { $("orbit").checked = localStorage.getItem("sb.orbit") === "1"; } catch (e) { /* ignore */ }
-  $("map").classList.toggle("orbit", $("orbit").checked);
   await refresh();
   const h = decodeURIComponent((location.hash || "").slice(1));
   if (h && S && (S.items || []).some((i) => i.name === h)) {

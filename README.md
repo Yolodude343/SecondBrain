@@ -6,7 +6,7 @@ This is version 3.0.0.
 
 ## Start
 
-Double-click **Start Second Brain.lnk**.
+Double-click **Start Second Brain.cmd** in the release folder. In the project folder, **Start Second Brain.lnk** does the same.
 
 The app opens in its own window. The page is at http://127.0.0.1:7777/ if you want the browser too.
 
@@ -70,6 +70,18 @@ Open a plan to:
 - **Remove plan**: the plan record goes; the note stays in `items\` as a note. **Undo** brings the plan back.
 
 Plans with work in progress come first and show the next task. Every task change is one Undo step.
+
+## Map
+
+The middle panel is a node map.
+
+- Each large group is one **project** by default. Its nodes are its **kinds**.
+- Click a group node to go in. The map then shows that group's sub-groups, or its lone files. Keep clicking until only files are left.
+- Use **by** and **then** to change the two sorts. The next layers use the labels that are left.
+- Click a file node to open it. Click the centre of a project map to focus it. At a deeper layer, the centre goes back one layer.
+- Use the breadcrumb or **← Back** to go up. **Backspace** does the same.
+- Drag empty space to move. Use the wheel or **+** / **−** to zoom. **Fit** shows all.
+- New items pulse. A gold ring marks items a selected task needs. Missing files have a dashed ring.
 
 ## Packs
 
@@ -158,7 +170,7 @@ Open a brain folder as a vault. `app\` is excluded in Obsidian's settings, and `
 
 ## Download
 
-The release zip is `SecondBrain-3.0.0-win64.zip`. It holds the exe, this README and a start file. The GitHub release page is the download point once the repository is public.
+Get the zip from the [v3.0.0 release](https://github.com/Yolodude343/SecondBrain/releases/tag/v3.0.0). It holds the exe, this README and a start file. The release page also has the SHA-256.
 
 ## If something is wrong
 

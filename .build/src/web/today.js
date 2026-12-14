@@ -1,6 +1,5 @@
 function setToday(on) {
   today = !!on;
-  if (today) mapIsolate = null;
   $("today").classList.toggle("on", today);
   renderBar();
   renderMid();
@@ -10,6 +9,7 @@ function renderMid() {
   $("todayview").hidden = !today;
   $("map").hidden = today;
   $("maptop").hidden = today;
+  $("crumbs").hidden = today;
   $("taskbar").hidden = today || !selTask;
   if (today) renderToday();
   else renderMap();
