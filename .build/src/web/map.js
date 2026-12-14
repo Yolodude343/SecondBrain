@@ -1,8 +1,7 @@
-// A constellation map. The first control makes one cluster for each value
-// (one map per project), the second control makes its child nodes (one node
-// per kind). Clicking a node goes in a layer. Groups become nodes until the
-// level holds files only.
-const MAP_SUB_DIMS = ["area", "stage"];
+// A constellation map. The first control makes one cluster for each value.
+// The second control makes its child nodes. The rest of the labels follow,
+// then files. Clicking a node goes in a layer.
+const MAP_ALL_DIMS = ["project", "kind", "area", "stage"];
 const KIND_COLORS = ["#5ec8ff", "#7ee787", "#ffb86b", "#ff7b9c", "#b392ff", "#63e6be", "#f2cc60", "#ff9f68", "#8ab4ff", "#d2a8ff", "#7ce7e0", "#f78fb3"];
 const PROJECT_COLORS = ["#6cb6ff", "#7ee0c0", "#f7b267", "#f28fb1", "#b79cff", "#8bd450", "#64d8e8", "#e3c46b"];
 const AREA_COLORS = ["#75a7ff", "#7fd1ae", "#e9b872", "#d99adf", "#8fd3e8", "#b0c97a"];
@@ -17,9 +16,10 @@ let mapHoverLock = false;
 function mapDims() {
   const a = ($("by1") && $("by1").value) || "project";
   const b = ($("by2") && $("by2").value) || "kind";
-  const out = [a];
-  if (b !== a) out.push(b);
-  for (const d of MAP_SUB_DIMS) if (!out.includes(d)) out.push(d);
+  const out = [];
+  if (a) out.push(a);
+  if (b && b !== a) out.push(b);
+  for (const d of MAP_ALL_DIMS) if (!out.includes(d)) out.push(d);
   return out;
 }
 
@@ -122,6 +122,7 @@ function mapFileNode(it) {
 
 function mapChildEntries(items, depth, dims, basePath) {
   const dim = depth < dims.length ? dims[depth] : "";
+  const prefix = basePath.map((p) => p.dim + "=" + p.value).join("|");
   const groups = new Map();
   const files = [];
   for (const it of items) {
@@ -144,7 +145,7 @@ function mapChildEntries(items, depth, dims, basePath) {
     const its = groups.get(value);
     out.push({
       kind: "group",
-      key: "g|" + dim + "|" + value,
+      key: "g|" + (prefix ? prefix + "|" : "") + dim + "|" + value,
       dim: dim,
       value: value,
       title: mapTitle(value),
@@ -223,10 +224,9 @@ function mapBox(n) {
 }
 
 function mapOverlap(a, b, pad) {
-  const ax = a.x - a.w / 2, bx = b.x - b.w / 2;
-  const ay = a.y - mapTop(a), by = b.y - mapTop(b);
-  const ox = Math.min(ax + a.w, bx + b.w) - Math.max(ax, bx) + pad * 2;
-  const oy = Math.min(ay + mapTop(a) + mapBottom(a), by + mapTop(b) + mapBottom(b)) - Math.max(ay, by) + pad * 2;
+  const A = mapBox(a), B = mapBox(b);
+  const ox = Math.min(A.x + A.w, B.x + B.w) - Math.max(A.x, B.x) + pad * 2;
+  const oy = Math.min(A.y + A.h, B.y + B.h) - Math.max(A.y, B.y) + pad * 2;
   if (ox <= 0 || oy <= 0) return null;
   return { x: ox, y: oy };
 }

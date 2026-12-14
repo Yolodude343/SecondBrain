@@ -147,7 +147,7 @@ The **Settings** button holds:
 
 ## AI agents
 
-Add this command as an MCP server in your agent client:
+Use the full path to `SecondBrain.exe` in the folder where you unzipped it. For example:
 
 ```
 D:\SecondBrain\SecondBrain.exe --mcp
