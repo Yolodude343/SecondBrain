@@ -20,5 +20,7 @@
 
 # A nested clone of the GitHub repo. The real remote lives on this repo.
 /GITbrain/
+/backups/
+/dist/
 *.zip
 *.tar.gz

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -20,16 +21,18 @@ var errRunning = errors.New("already running")
 // appVersion is the one version string. The agent door refuses to send calls
 // to a copy that reports another version, so a stale copy cannot answer for
 // this build.
-const appVersion = "2.1.0"
+const appVersion = "3.0.0"
 
 func main() {
-	noOpen := flag.Bool("no-open", false, "do not open the browser")
+	noOpen := flag.Bool("no-open", false, "do not open a window or the browser")
 	folder := flag.String("folder", "", "use this data folder for this run")
 	port := flag.Int("port", 0, "port to use (default: 7777)")
 	mcp := flag.Bool("mcp", false, "answer MCP on stdin and stdout")
+	browser := flag.Bool("browser", false, "open the page in the browser instead of the app window")
 	flag.Parse()
 
-	pauseOnError = !*noOpen
+	guiMode = !*noOpen && !*browser
+	pauseOnError = !*noOpen && !guiMode
 
 	base, err := exeDir()
 	if err != nil {
@@ -58,7 +61,11 @@ func main() {
 		u := fmt.Sprintf("http://127.0.0.1:%d/", running)
 		fmt.Println("Second Brain is already running at", u)
 		if !*noOpen {
-			openBrowser(u)
+			if *browser {
+				openBrowser(u)
+			} else if err := openAppWindow(u, nil); err != nil {
+				openBrowser(u)
+			}
 		}
 		return
 	}
@@ -70,54 +77,105 @@ func main() {
 			u := fmt.Sprintf("http://127.0.0.1:%d/", p)
 			fmt.Println("Second Brain is already running at", u)
 			if !*noOpen {
-				openBrowser(u)
+				if *browser {
+					openBrowser(u)
+				} else if err := openAppWindow(u, nil); err != nil {
+					openBrowser(u)
+				}
 			}
 			return
 		}
 		fatal(fmt.Errorf("port %d is used by another program. Close that program, then start again, or set \"port\" to 7788 in %s", p, cfgPath))
 	}
 
-	st, err := Open(base, *folder)
+	mgr, err := NewManager(base, *folder)
 	if err != nil {
 		_ = l.Close()
 		fatal(err)
 	}
+	defer mgr.Close()
 	url := fmt.Sprintf("http://127.0.0.1:%d/", p)
 
 	go func() {
 		t := time.NewTicker(time.Second)
 		for range t.C {
-			if err := st.Scan(); err != nil {
+			if err := mgr.ScanAll(); err != nil {
 				fmt.Println("scan:", err)
 			}
 		}
 	}()
 
-	a := &app{store: st}
+	a := &app{mgr: mgr}
 	srv := &http.Server{Handler: a.routes(), ReadHeaderTimeout: 5 * time.Second}
 
-	fmt.Println("Second Brain " + appVersion + " — version 2")
-	fmt.Println("  data folder:", st.FolderPath())
+	fmt.Println("Second Brain " + appVersion + " — version 3")
+	fmt.Println("  data folder:", mgr.FolderPath())
 	fmt.Println("  address:    ", url)
 	fmt.Println("  stop:        close this window")
-	if !*noOpen {
+
+	if *noOpen {
+		if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			fatal(err)
+		}
+		return
+	}
+	if *browser {
 		openBrowser(url)
+		if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			fatal(err)
+		}
+		return
 	}
-	if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		fatal(err)
+
+	// The page needs the server, so serve in the background and let the app
+	// window own the main thread. A closed window stops the process.
+	go func() {
+		if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			appLog(mgr.Active(), "server: "+err.Error())
+			fmt.Fprintln(os.Stderr, "server:", err)
+		}
+	}()
+	if err := openAppWindow(url, mgr.Active()); err != nil {
+		appLog(mgr.Active(), "window failed: "+err.Error())
+		fmt.Fprintln(os.Stderr, "window:", err)
+		openBrowser(url)
+		select {}
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(ctx)
 }
 
-var pauseOnError = true
+var (
+	pauseOnError = true
+	guiMode      = false
+)
 
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "Second Brain could not start:", err)
+	if guiMode {
+		dialogError("Second Brain could not start:\n\n" + err.Error())
+	}
 	if pauseOnError {
 		// Keep the window open when the app was started by a double-click.
 		fmt.Fprintln(os.Stderr, "Press Enter to close this window.")
 		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
 	}
 	os.Exit(1)
+}
+
+// appLog is the one place a window build can say what happened when the
+// console is hidden.
+func appLog(st *Store, msg string) {
+	if st == nil {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(st.app, "window.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), msg)
 }
 
 func exeDir() (string, error) {

@@ -72,6 +72,23 @@ function renderEditor(d) {
   head.append(x);
   box.append(head);
   box.append(el("div", "sub", d.path + " · " + kb(d.size || 0) + (d.writable ? " · text" : "")));
+  if (!d.missing) {
+    const acts = el("div", "pathacts");
+    const openBtn = el("button", "btn small", "Open in Explorer");
+    openBtn.type = "button";
+    openBtn.onclick = async () => {
+      try { await api("/api/reveal", { name: d.name }); }
+      catch (e) { toast(e.message); }
+    };
+    const copyBtn = el("button", "btn small", "Copy path");
+    copyBtn.type = "button";
+    copyBtn.onclick = async () => {
+      try { await navigator.clipboard.writeText(d.path); toast("Path copied"); }
+      catch (e) { toast("The browser did not allow the copy"); }
+    };
+    acts.append(openBtn, copyBtn);
+    box.append(acts);
+  }
 
   if (d.missing) {
     box.append(el("div", "note", "This file is not on disk now. Its labels are kept."));

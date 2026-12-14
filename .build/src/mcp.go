@@ -27,9 +27,15 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
+// toolRunner is a store or the folder manager. The manager routes a call to
+// the folder named in its arguments, or to the active folder.
+type toolRunner interface {
+	CallTool(name string, args json.RawMessage) (string, bool)
+}
+
 // mcpServe reads requests from stdin and writes answers to stdout. It never
 // writes anything else to stdout: the agent owns that pipe.
-func mcpServe(st *Store, proxyPort int, version string) {
+func mcpServe(st toolRunner, proxyPort int, version string) {
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 0, 1<<16), 32<<20)
 	out := bufio.NewWriter(os.Stdout)
@@ -125,7 +131,7 @@ func writeRPC(w *bufio.Writer, id json.RawMessage, result any, e *rpcError) {
 }
 
 // mcpCall runs in this process, or asks the copy that already owns the folder.
-func mcpCall(st *Store, port int, name string, args json.RawMessage) (string, bool, error) {
+func mcpCall(st toolRunner, port int, name string, args json.RawMessage) (string, bool, error) {
 	if st != nil {
 		t, e := st.CallTool(name, args)
 		return t, e, nil
@@ -160,7 +166,10 @@ func checkRunning(port int, folder, version string) error {
 	}
 	defer resp2.Body.Close()
 	var st struct {
-		Folder string `json:"folder"`
+		Folder  string `json:"folder"`
+		Folders []struct {
+			Path string `json:"path"`
+		} `json:"folders"`
 	}
 	if json.NewDecoder(resp2.Body).Decode(&st) != nil || st.Folder == "" {
 		return nil
@@ -169,10 +178,15 @@ func checkRunning(port int, folder, version string) error {
 	if err != nil {
 		return nil
 	}
-	if !strings.EqualFold(filepath.Clean(abs), filepath.Clean(st.Folder)) {
-		return fmt.Errorf("the open copy serves %s, not %s. Close its window, or start it with --folder %s", st.Folder, abs, abs)
+	if strings.EqualFold(filepath.Clean(abs), filepath.Clean(st.Folder)) {
+		return nil
 	}
-	return nil
+	for _, f := range st.Folders {
+		if strings.EqualFold(filepath.Clean(abs), filepath.Clean(f.Path)) {
+			return nil
+		}
+	}
+	return fmt.Errorf("the open copy lists neither %s nor that folder. Add the folder in Settings, or start the app with --folder %s", abs, abs)
 }
 
 func callRemote(port int, name string, args json.RawMessage) (string, bool, error) {
@@ -226,26 +240,27 @@ func runMCP(base, folder string, pref int, version string) {
 		}
 		fatal(err)
 	}
-	st, err := Open(base, folder)
+	mgr, err := NewManager(base, folder)
 	if err != nil {
 		_ = l.Close()
 		fatal(err)
 	}
+	defer mgr.Close()
 	go func() {
 		t := time.NewTicker(time.Second)
 		for range t.C {
-			if err := st.Scan(); err != nil {
+			if err := mgr.ScanAll(); err != nil {
 				fmt.Fprintln(os.Stderr, "scan:", err)
 			}
 		}
 	}()
-	srv := &http.Server{Handler: (&app{store: st}).routes(), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: (&app{mgr: mgr}).routes(), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := srv.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			fmt.Fprintln(os.Stderr, "server:", err)
 		}
 	}()
 	fmt.Fprintf(os.Stderr, "Second Brain MCP on stdio. Page: http://127.0.0.1:%d/\n", p)
-	mcpServe(st, 0, version)
+	mcpServe(mgr, 0, version)
 	_ = srv.Close()
 }

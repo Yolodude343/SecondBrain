@@ -29,6 +29,10 @@ func (s *Store) saveUndo() {
 }
 
 func (s *Store) pushUndo(st undoStep) {
+	if s.mgr != nil {
+		s.mgr.pushStep(s, st)
+		return
+	}
 	st.At = now()
 	s.undo = append(s.undo, st)
 	if len(s.undo) > undoLimit {

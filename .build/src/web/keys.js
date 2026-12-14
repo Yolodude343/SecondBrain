@@ -168,10 +168,32 @@ function openSettings() {
   $("setCap").value = S.cap;
   $("setHideDone").checked = !!S.hideDone;
   $("setShowHidden").checked = !!showHidden;
-  $("folder").textContent = S.folder;
-  $("folder").title = "Data folder: " + S.folder;
+  renderFolderList();
   $("settings").hidden = false;
   loadHealth();
+}
+
+function renderFolderList() {
+  const box = $("folderList");
+  if (!box) return;
+  box.replaceChildren();
+  const list = (S && S.folders) || [];
+  for (const f of list) {
+    const row = el("div", "frow");
+    row.append(el("span", "fname", f.name), el("span", "fpath", f.path));
+    if (f.active) row.append(el("span", "chip proj", "active"));
+    if (f.missing) row.append(el("span", "chip warn", "not open"));
+    const ren = el("button", "btn small", "Rename");
+    ren.type = "button";
+    ren.onclick = () => renameFolder(f.path, f.name);
+    const forget = el("button", "btn small danger", "Forget");
+    forget.type = "button";
+    forget.disabled = list.length < 2;
+    forget.title = "Remove this folder from the list. The files stay on disk.";
+    forget.onclick = () => forgetFolder(f.path, f.name);
+    row.append(ren, forget);
+    box.append(row);
+  }
 }
 
 function closeSettings() {
@@ -215,6 +237,24 @@ async function saveSettings() {
   }
 }
 
+async function previewPack() {
+  const need = window.prompt("Need for the preview:", "");
+  if (need === null || !need.trim()) return;
+  const project = window.prompt("Project (leave empty for any):", "") || "";
+  $("packPrevMsg").textContent = "Building...";
+  try {
+    const out = await tool("preview_pack", { need: need.trim(), project: project.trim(), cap: S ? S.cap : 0 });
+    const head = (out.match(/^cap:.*$/m) || [""])[0];
+    const names = [];
+    const re = /^### (.+)$/gm;
+    let m;
+    while ((m = re.exec(out))) names.push(m[1]);
+    $("packPrevMsg").textContent = head + (names.length ? " · " + names.join(", ") : " · no full text");
+  } catch (e) {
+    $("packPrevMsg").textContent = e.message;
+  }
+}
+
 async function backupNow() {
   $("backupMsg").textContent = "Making the zip...";
   try {
@@ -227,17 +267,47 @@ async function backupNow() {
   }
 }
 
-async function changeFolder() {
-  const p = window.prompt("Data folder:", S ? S.folder : "");
+async function addFolder() {
+  const p = window.prompt("Path of the new brain folder:", "");
   if (p === null || !p.trim()) return;
+  const n = window.prompt("Name for this folder (the prefix on screen):", "");
+  if (n === null) return;
   try {
-    const d = await api("/api/folder", { path: p.trim() });
+    await api("/api/folder/add", { path: p.trim(), name: n.trim() });
     cur = null;
     stateKey = "";
     closeItem(true);
     await refresh();
-    $("folder").textContent = d.folder;
-    toast("Data folder is now " + d.folder);
+    renderFolderList();
+    toast("Added the folder. The files stay where they are.");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function renameFolder(path, current) {
+  const n = window.prompt("New folder name:", current || "");
+  if (n === null || !n.trim()) return;
+  try {
+    await api("/api/folder/rename", { path: path, name: n.trim() });
+    await refresh();
+    renderFolderList();
+    toast("Folder renamed");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function forgetFolder(path, name) {
+  if (!window.confirm("Remove \"" + name + "\" from the list? The files stay on disk. You can add the folder again.")) return;
+  try {
+    await api("/api/folder/forget", { path: path });
+    cur = null;
+    stateKey = "";
+    closeItem(true);
+    await refresh();
+    renderFolderList();
+    toast("Forgot the folder. The files stay.");
   } catch (e) {
     toast(e.message);
   }
@@ -251,7 +321,9 @@ $("settingsBtn").onclick = openSettings;
 $("setClose").onclick = closeSettings;
 $("setSave").onclick = saveSettings;
 $("backupBtn").onclick = backupNow;
-$("folder").onclick = changeFolder;
+$("packPrev").onclick = previewPack;
+$("folderAdd").onclick = addFolder;
+$("folderSel").onchange = () => switchFolder($("folderSel").value);
 $("undo").onclick = doUndo;
 $("by1").onchange = renderMap;
 $("by2").onchange = renderMap;
@@ -322,6 +394,11 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (typing) return;
+  if ((e.ctrlKey || e.metaKey) && /^[1-9]$/.test(e.key) && S && S.folders && S.folders[Number(e.key) - 1]) {
+    e.preventDefault();
+    switchFolder(S.folders[Number(e.key) - 1].path);
+    return;
+  }
   const v = visible();
   const i = v.findIndex((x) => x.name === cur);
   if (e.key === "j" && i >= 0) {
@@ -332,9 +409,18 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     const n = v[Math.max(i - 1, 0)];
     if (n) openItem(n.name);
-  } else if (e.key === "s") {
+  } else if (e.key === "s" || e.key === "f") {
     e.preventDefault();
     saveItem();
+  } else if (e.key === "n") {
+    e.preventDefault();
+    newNote();
+  } else if (e.key === "u") {
+    e.preventDefault();
+    doUndo();
+  } else if (e.key === "?") {
+    e.preventDefault();
+    toast("n new note · f file · u undo · ctrl+k jump · ctrl+1..9 folder · esc close");
   }
 });
 

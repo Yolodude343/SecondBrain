@@ -96,6 +96,7 @@ type undoStep struct {
 	At     string `json:"at"`
 	Kind   string `json:"kind"`
 	Item   string `json:"item"`
+	Folder string `json:"folder,omitempty"`
 	Before Labels `json:"before"`
 	Ver    string `json:"ver,omitempty"`
 	Label  string `json:"label,omitempty"`
@@ -136,6 +137,8 @@ type Config struct {
 	Cap      int    `json:"cap"`
 	Theme    string `json:"theme"`
 	HideDone bool   `json:"hideDone"`
+	WindowW  int    `json:"windowW,omitempty"`
+	WindowH  int    `json:"windowH,omitempty"`
 }
 
 type Store struct {
@@ -159,6 +162,10 @@ type Store struct {
 	undo []undoStep
 	logN int
 	hub  *Hub
+
+	// mgr, when set, owns one undo stack and one event hub for every folder.
+	mgr        *Manager
+	folderName string
 }
 
 func defaultLists() Lists {
@@ -209,6 +216,12 @@ func Open(base, override string) (*Store, error) {
 	}
 	if cfg.Theme != "dark" {
 		cfg.Theme = "light"
+	}
+	if cfg.WindowW < 1100 {
+		cfg.WindowW = 1440
+	}
+	if cfg.WindowH < 700 {
+		cfg.WindowH = 900
 	}
 	s.cfg = cfg
 	root := cfg.Folder
@@ -494,6 +507,34 @@ func (s *Store) updateItemLocked(name, text, mode, reason, who string) (string, 
 
 func (s *Store) Hub() *Hub { return s.hub }
 
+// WindowSize is the last size of the app window. It is only a hint: a small
+// screen is allowed to open the window smaller.
+func (s *Store) WindowSize() (int, int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w, h := s.cfg.WindowW, s.cfg.WindowH
+	if w < 1100 {
+		w = 1440
+	}
+	if h < 700 {
+		h = 900
+	}
+	return w, h
+}
+
+func (s *Store) SetWindowSize(w, h int) error {
+	if w < 900 || h < 600 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.WindowW == w && s.cfg.WindowH == h {
+		return nil
+	}
+	s.cfg.WindowW, s.cfg.WindowH = w, h
+	return s.saveConfig()
+}
+
 func (s *Store) SetTheme(theme string) error {
 	theme = strings.ToLower(strings.TrimSpace(theme))
 	if theme != "light" && theme != "dark" {
@@ -620,27 +661,31 @@ type Counts struct {
 }
 
 type UndoView struct {
-	At    string `json:"at"`
-	Kind  string `json:"kind"`
-	Item  string `json:"item"`
-	Label string `json:"label"`
+	At     string `json:"at"`
+	Kind   string `json:"kind"`
+	Item   string `json:"item"`
+	Label  string `json:"label"`
+	Folder string `json:"folder,omitempty"`
 }
 
 type StateView struct {
-	Folder    string       `json:"folder"`
-	ItemsDir  string       `json:"itemsDir"`
-	Items     []Item       `json:"items"`
-	Lists     Lists        `json:"lists"`
-	Counts    Counts       `json:"counts"`
-	Undo      *UndoView    `json:"undo"`
-	Cap       int          `json:"cap"`
-	Theme     string       `json:"theme"`
-	Plans     []planCol    `json:"plans"`
-	Recent    []RecentView `json:"recent"`
-	Packs     []PackView   `json:"packs"`
-	PackStats PackStats    `json:"packStats"`
-	LastAgent string       `json:"lastAgent,omitempty"`
-	HideDone  bool         `json:"hideDone"`
+	Folder     string       `json:"folder"`
+	FolderName string       `json:"folderName,omitempty"`
+	Folders    []FolderView `json:"folders,omitempty"`
+	Active     string       `json:"active,omitempty"`
+	ItemsDir   string       `json:"itemsDir"`
+	Items      []Item       `json:"items"`
+	Lists      Lists        `json:"lists"`
+	Counts     Counts       `json:"counts"`
+	Undo       *UndoView    `json:"undo"`
+	Cap        int          `json:"cap"`
+	Theme      string       `json:"theme"`
+	Plans      []planCol    `json:"plans"`
+	Recent     []RecentView `json:"recent"`
+	Packs      []PackView   `json:"packs"`
+	PackStats  PackStats    `json:"packStats"`
+	LastAgent  string       `json:"lastAgent,omitempty"`
+	HideDone   bool         `json:"hideDone"`
 }
 
 func (s *Store) State() StateView {

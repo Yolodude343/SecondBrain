@@ -12,7 +12,7 @@ import (
 var errMethod = errors.New("use POST")
 
 type app struct {
-	store *Store
+	mgr *Manager
 }
 
 func (a *app) routes() http.Handler {
@@ -27,6 +27,12 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("/api/forget", a.forget)
 	mux.HandleFunc("/api/delete", a.delete)
 	mux.HandleFunc("/api/folder", a.folder)
+	mux.HandleFunc("/api/folders", a.folders)
+	mux.HandleFunc("/api/folder/add", a.folderAdd)
+	mux.HandleFunc("/api/folder/forget", a.folderForget)
+	mux.HandleFunc("/api/folder/rename", a.folderRename)
+	mux.HandleFunc("/api/folder/active", a.folderActive)
+	mux.HandleFunc("/api/reveal", a.reveal)
 	mux.HandleFunc("/api/archive", a.archive)
 	mux.HandleFunc("/api/versions", a.versions)
 	mux.HandleFunc("/api/restore", a.restore)
@@ -81,16 +87,16 @@ func (a *app) tool(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	text, isErr := a.store.CallTool(req.Name, req.Args)
+	text, isErr := a.mgr.CallTool(req.Name, req.Args)
 	writeJSON(w, http.StatusOK, map[string]any{"result": text, "isError": isErr})
 }
 
 func (a *app) state(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, a.store.State())
+	writeJSON(w, http.StatusOK, a.mgr.State())
 }
 
 func (a *app) item(w http.ResponseWriter, r *http.Request) {
-	v, err := a.store.ItemView(r.URL.Query().Get("name"))
+	v, err := a.mgr.Active().ItemView(r.URL.Query().Get("name"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -110,7 +116,7 @@ func (a *app) label(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := a.store.SaveLabels(req.Name, req.Labels); err != nil {
+	if err := a.mgr.Active().SaveLabels(req.Name, req.Labels); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -122,7 +128,7 @@ func (a *app) undo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errMethod)
 		return
 	}
-	item, err := a.store.Undo()
+	item, err := a.mgr.Undo()
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -131,7 +137,7 @@ func (a *app) undo(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) rescan(w http.ResponseWriter, r *http.Request) {
-	if err := a.store.Scan(); err != nil {
+	if err := a.mgr.ScanAll(); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -150,7 +156,7 @@ func (a *app) addList(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := a.store.AddList(req.List, req.Value); err != nil {
+	if err := a.mgr.AddList(req.List, req.Value); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -168,7 +174,7 @@ func (a *app) forget(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := a.store.Forget(req.Name); err != nil {
+	if err := a.mgr.Active().Forget(req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -186,7 +192,7 @@ func (a *app) delete(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	ver, err := a.store.Delete(req.Name)
+	ver, err := a.mgr.Active().Delete(req.Name)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -195,7 +201,7 @@ func (a *app) delete(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) versions(w http.ResponseWriter, r *http.Request) {
-	v, err := a.store.Versions(r.URL.Query().Get("name"))
+	v, err := a.mgr.Active().Versions(r.URL.Query().Get("name"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -215,7 +221,7 @@ func (a *app) restore(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if _, err := a.store.Restore(req.Name, req.File); err != nil {
+	if _, err := a.mgr.Active().Restore(req.Name, req.File); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -234,7 +240,7 @@ func (a *app) archive(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := a.store.Archive(req.Name, req.On); err != nil {
+	if err := a.mgr.Active().Archive(req.Name, req.On); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -252,7 +258,7 @@ func (a *app) theme(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := a.store.SetTheme(req.Theme); err != nil {
+	if err := a.mgr.SetTheme(req.Theme); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -270,12 +276,118 @@ func (a *app) folder(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	root, err := a.store.SetFolder(req.Path)
+	root, err := a.mgr.SetFolder(req.Path)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "folder": root})
+}
+
+func (a *app) reveal(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	v, err := a.mgr.Active().ItemView(req.Name)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if v.Missing {
+		writeErr(w, errors.New("the file is gone from the folder"))
+		return
+	}
+	if err := revealPath(v.Path); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *app) folders(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"folders": a.mgr.Folders(), "active": a.mgr.ActivePath()})
+}
+
+func (a *app) folderAdd(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	var req struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	path, err := a.mgr.AddFolder(req.Path, req.Name)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "folder": path})
+}
+
+func (a *app) folderForget(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	var req struct {
+		Path string `json:"path"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := a.mgr.ForgetFolder(req.Path); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *app) folderRename(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	var req struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := a.mgr.RenameFolder(req.Path, req.Name); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *app) folderActive(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	var req struct {
+		Path string `json:"path"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := a.mgr.SetActive(req.Path); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // drop takes files from the page and writes each one as a new item. It copies
@@ -323,7 +435,7 @@ func (a *app) drop(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, fmt.Errorf("%s is larger than 8 MB", fh.Filename))
 			return
 		}
-		name, err := a.store.CreateItem(fh.Filename, data)
+		name, err := a.mgr.Active().CreateItem(fh.Filename, data)
 		if err != nil {
 			writeErr(w, err)
 			return
@@ -346,7 +458,7 @@ func (a *app) update(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := a.store.UpdateText(req.Name, req.Text, req.Hash); err != nil {
+	if err := a.mgr.Active().UpdateText(req.Name, req.Text, req.Hash); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -365,7 +477,7 @@ func (a *app) newNote(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	name, err := a.store.CreateNote(req.Title, req.Text)
+	name, err := a.mgr.Active().CreateNote(req.Title, req.Text)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -375,7 +487,7 @@ func (a *app) newNote(w http.ResponseWriter, r *http.Request) {
 
 func (a *app) search(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query().Get("q")
-	writeJSON(w, http.StatusOK, map[string]any{"hits": a.store.Search(q, 50)})
+	writeJSON(w, http.StatusOK, map[string]any{"hits": a.mgr.Active().Search(q, 50)})
 }
 
 func (a *app) config(w http.ResponseWriter, r *http.Request) {
@@ -391,7 +503,7 @@ func (a *app) config(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := a.store.SetConfig(req.Cap, req.HideDone, req.Theme); err != nil {
+	if err := a.mgr.SetConfig(req.Cap, req.HideDone, req.Theme); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -410,7 +522,7 @@ func (a *app) planDismiss(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := a.store.DismissPlan(req.Name, req.On); err != nil {
+	if err := a.mgr.Active().DismissPlan(req.Name, req.On); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -429,7 +541,7 @@ func (a *app) planNew(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	name, err := a.store.CreatePlan(req.Title, req.Project)
+	name, err := a.mgr.Active().CreatePlan(req.Title, req.Project)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -448,7 +560,7 @@ func (a *app) planRemove(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	if err := a.store.RemovePlan(req.Name); err != nil {
+	if err := a.mgr.Active().RemovePlan(req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -460,7 +572,7 @@ func (a *app) backup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, errMethod)
 		return
 	}
-	path, err := a.store.Backup()
+	path, err := a.mgr.BackupAll()
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -469,7 +581,7 @@ func (a *app) backup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *app) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"rows": a.store.Health()})
+	writeJSON(w, http.StatusOK, map[string]any{"rows": a.mgr.Health()})
 }
 
 // events keeps the page current without a poll. A write sends one line; the
@@ -483,8 +595,8 @@ func (a *app) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
-	ch := a.store.Hub().Subscribe()
-	defer a.store.Hub().Unsubscribe(ch)
+	ch := a.mgr.Hub().Subscribe()
+	defer a.mgr.Hub().Unsubscribe(ch)
 	fmt.Fprint(w, "retry: 3000\n\n")
 	f.Flush()
 	tick := time.NewTicker(25 * time.Second)

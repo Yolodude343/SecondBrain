@@ -79,15 +79,29 @@ function renderPlans() {
           renderTaskbar();
           renderMid();
         };
-        b.append(el("span", "tnum", t.id));
+        const chk = el("span", "tcheck", t.state === "done" ? "✓" : "");
+        chk.title = t.state === "done" ? "Open this task again" : "Mark this task done";
+        chk.onclick = (e) => { e.stopPropagation(); toggleTask(p.plan, t); };
+        b.append(chk, el("span", "tnum", t.id));
         const body = el("span", "ttxt", t.text);
         if (t.items && t.items.length) body.append(el("span", "tneed", "needs " + t.items.join(", ")));
         b.append(body);
         b.append(el("span", "tstate", t.state === "done" ? "✓" : t.state === "doing" ? "●" : "○"));
+        const kill = el("span", "tremove", "×");
+        kill.title = "Remove this task";
+        kill.onclick = (e) => { e.stopPropagation(); removeTask(p.plan, t); };
+        b.append(kill);
         list.append(b);
       }
       card.append(list);
       const foot = el("div", "pfoot");
+      const add = el("button", "btn small", "+ Task");
+      add.type = "button";
+      add.title = "Add a task to this plan";
+      add.onclick = (e) => {
+        e.stopPropagation();
+        addTask(p.plan);
+      };
       const rm = el("button", "btn small danger", "Remove plan");
       rm.type = "button";
       rm.title = "Remove the plan record. The note stays in items\\ as a note.";
@@ -95,7 +109,7 @@ function renderPlans() {
         e.stopPropagation();
         removePlan(p.plan, p.title);
       };
-      foot.append(rm, el("span", "hint", "The note stays."));
+      foot.append(add, rm, el("span", "hint", "The note stays."));
       card.append(foot);
     }
     box.append(card);
@@ -119,6 +133,52 @@ function renderTaskbar() {
   updateShowAll();
 }
 
+async function addTask(plan) {
+  const t = window.prompt("Task text:");
+  if (t === null || !t.trim()) return;
+  const need = window.prompt("Items this task needs (names, comma separated):", "");
+  if (need === null) return;
+  const items = need.split(",").map((s) => s.trim()).filter(Boolean);
+  try {
+    await tool("add_task", { plan: plan, text: t.trim(), items: items });
+    await refresh();
+    selPlan = plan;
+    renderPlans();
+    renderMid();
+    toast("Task added to " + plan);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function toggleTask(plan, t) {
+  const done = t.state !== "done";
+  try {
+    await tool("check_task", { plan: plan, task: t.id, done: done });
+    await refresh();
+    renderPlans();
+    renderTaskbar();
+    toast((done ? "Checked " : "Opened ") + t.id);
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function removeTask(plan, t) {
+  if (!window.confirm("Remove task " + t.id + ": " + t.text + "? Undo puts it back.")) return;
+  try {
+    await tool("remove_task", { plan: plan, task: t.id });
+    if (selTask && selTask.plan === plan && selTask.id === t.id) selTask = null;
+    await refresh();
+    renderPlans();
+    renderTaskbar();
+    renderMid();
+    toast("Removed " + t.id + " — Undo puts it back");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
 async function makePlan() {
   const v = window.prompt("New plan title:");
   if (v === null) return;
@@ -134,7 +194,7 @@ async function makePlan() {
     renderTaskbar();
     renderMid();
     await openItem(d.name);
-    toast("New plan " + d.name + " — file the note, then add tasks with an agent");
+    toast("New plan " + d.name + " — file the note, then add tasks in the page or with an agent");
   } catch (e) {
     toast(e.message);
   }

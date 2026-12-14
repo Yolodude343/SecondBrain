@@ -8,7 +8,8 @@
 </head>
 <body>
 <header>
-  <div class="mark"><b>Second Brain</b><span class="stage">v2.1</span></div>
+  <div class="mark"><b>Second Brain</b><span class="stage">v3.0</span></div>
+  <select id="folderSel" class="pill foldersel" title="Active brain folder"></select>
   <div class="grow"></div>
   <div class="counts">
     <button class="pill" id="cUnread" title="Show files the app cannot read">0 not read</button>
@@ -94,11 +95,19 @@
         <label for="setCap">Detail cap</label>
         <div class="setcol"><input id="setCap" type="number" min="100" max="50000" step="100"><span class="hint">tokens of text per pack</span></div>
       </div>
+      <div class="setrow">
+        <label>Pack preview</label>
+        <div class="setcol"><button class="btn small" id="packPrev">Preview a need</button><span class="hint" id="packPrevMsg">See the items and tokens before an agent asks.</span></div>
+      </div>
       <label class="check"><input type="checkbox" id="setHideDone"> Hide finished plans automatically</label>
       <label class="check"><input type="checkbox" id="setShowHidden"> Show hidden plans</label>
       <div class="setrow">
-        <label>Folder</label>
-        <button class="btn small" id="folder" title="Change the data folder">…</button>
+        <label>Folders</label>
+        <div class="setcol">
+          <div id="folderList" class="folderlist">Open Settings to see the folders.</div>
+          <button class="btn small" id="folderAdd" title="Add a full brain folder">Add folder</button>
+          <span class="hint">A folder is a full brain. Add it; the files stay where they are.</span>
+        </div>
       </div>
       <div class="setrow">
         <label>Backup</label>

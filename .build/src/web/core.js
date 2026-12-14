@@ -28,6 +28,7 @@ let textDirty = false;
 let filter = "all";
 let busy = false;
 let stateKey = "";
+let lastActive = "";
 let selPlan = null;
 let selTask = null;
 let planInit = false;
@@ -62,6 +63,44 @@ async function api(path, body) {
   try { d = await r.json(); } catch (e) { /* empty body */ }
   if (!r.ok) throw new Error(d.error || ("error " + r.status));
   return d;
+}
+
+// A tool call goes through the same door as an agent. The page uses it for
+// plan tasks, so the rule is the same for the person and the agent.
+async function tool(name, args) {
+  const d = await api("/api/tool", { name: name, args: args || {} });
+  if (d.isError) throw new Error(d.result || "the tool did not work");
+  return d.result;
+}
+
+function renderFolders() {
+  const sel = $("folderSel");
+  if (!sel || !S) return;
+  sel.replaceChildren();
+  for (const f of S.folders || []) {
+    const o = el("option", "", f.name + (f.missing ? " (not open)" : ""));
+    o.value = f.path;
+    o.disabled = !!f.missing;
+    if (f.active) o.selected = true;
+    sel.append(o);
+  }
+  sel.title = "Active brain folder: " + (S.folderName || S.folder || "");
+  const overlay = $("dropOverlay");
+  if (overlay && overlay.firstElementChild) overlay.firstElementChild.textContent = "Drop files to file them in " + (S.folderName || "this folder");
+}
+
+async function switchFolder(path) {
+  if (!S || path === S.folder) return;
+  try {
+    await api("/api/folder/active", { path: path });
+    cur = null;
+    stateKey = "";
+    closeItem(true);
+    await refresh();
+    toast("Folder: " + (S.folderName || path));
+  } catch (e) {
+    toast(e.message);
+  }
 }
 
 function visible() {
@@ -126,6 +165,12 @@ async function refresh() {
   busy = true;
   try {
     const d = await api("/api/state");
+    if (lastActive && d.active && d.active !== lastActive) {
+      cur = null;
+      closeItem(true);
+      stateKey = "";
+    }
+    lastActive = d.active || "";
     S = d;
     if (S.theme) applyTheme(S.theme);
     if (!planInit && S.plans && S.plans.length) {
@@ -133,10 +178,11 @@ async function refresh() {
       selPlan = (doing || S.plans[0]).plan;
       planInit = true;
     }
-    const key = JSON.stringify([d.items, d.lists, d.plans, d.counts, d.undo, d.theme, d.cap, d.hideDone, d.recent, d.packs, d.packStats, d.lastAgent]);
+    const key = JSON.stringify([d.items, d.lists, d.plans, d.counts, d.undo, d.theme, d.cap, d.hideDone, d.recent, d.packs, d.packStats, d.lastAgent, d.folders, d.active]);
     if (key !== stateKey) {
       stateKey = key;
       renderBar();
+      renderFolders();
       renderPlans();
       renderTaskbar();
       renderMid();

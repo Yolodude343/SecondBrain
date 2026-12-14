@@ -29,6 +29,8 @@ type PackRequest struct {
 	Cap     int    `json:"cap"`
 	Plan    string `json:"plan"`
 	Task    string `json:"task"`
+	Since   string `json:"since,omitempty"`
+	Preview bool   `json:"preview,omitempty"`
 }
 
 type packBuild struct {
@@ -287,11 +289,13 @@ func (s *Store) buildPackLocked(req PackRequest, who string) (packBuild, error) 
 		note += fmt.Sprintf(" plan=%q task=%q", req.Plan, taskLine)
 	}
 	note += fmt.Sprintf(" detail=%d total=%d layer1=%d layer2=%d layer3=%d parked=%d", used, total, l1, l2, l3, parked)
-	s.log(logEntry{
-		Who: who, Action: "pack", Pack: id, Project: req.Project, Need: req.Need,
-		Detail: used, Tokens: total, CapHit: demoted > 0,
-		Layers: fmt.Sprintf("%d/%d/%d/%d", l1, l2, l3, parked), Names: names, Note: note,
-	})
+	if !req.Preview {
+		s.log(logEntry{
+			Who: who, Action: "pack", Pack: id, Project: req.Project, Need: req.Need,
+			Detail: used, Tokens: total, CapHit: demoted > 0,
+			Layers: fmt.Sprintf("%d/%d/%d/%d", l1, l2, l3, parked), Names: names, Note: note,
+		})
+	}
 	return packBuild{
 		ID:           id,
 		Text:         out,
@@ -305,10 +309,189 @@ func (s *Store) buildPackLocked(req PackRequest, who string) (packBuild, error) 
 	}, nil
 }
 
+// handoffLocked builds a small resume brief for an agent that comes back after
+// a long gap. It uses the plan, the changes since a time or pack, the open
+// decisions and questions, and the next task. It never copies a full file.
+func (s *Store) handoffLocked(plan, since, project string) (string, error) {
+	var p *Plan
+	if strings.TrimSpace(plan) != "" {
+		p = s.planLocked(plan)
+		if p == nil {
+			return "", fmt.Errorf("no plan called %q. Call list_plans first", plan)
+		}
+	}
+	if project == "" && p != nil {
+		if it := s.idx.Items[p.Name]; it != nil {
+			project = it.Labels.Project
+		}
+	}
+
+	cutoff := time.Time{}
+	sinceText := "the last 10 changes"
+	if strings.TrimSpace(since) != "" {
+		if t, err := time.Parse(time.RFC3339, since); err == nil {
+			cutoff = t
+		} else {
+			for _, e := range s.readLog(1000) {
+				if e.Pack == since && e.At != "" {
+					if t, err := time.Parse(time.RFC3339, e.At); err == nil {
+						cutoff = t
+					}
+					break
+				}
+			}
+		}
+		if !cutoff.IsZero() {
+			sinceText = cutoff.Format("02 Jan 15:04")
+		}
+	}
+
+	entries := s.readLog(400)
+	var changes []string
+	for i := len(entries) - 1; i >= 0 && len(changes) < 10; i-- {
+		e := entries[i]
+		if cutoff.IsZero() {
+			// no cutoff: the last 10 useful changes
+		} else if e.At != "" {
+			t, err := time.Parse(time.RFC3339, e.At)
+			if err != nil || !t.After(cutoff) {
+				continue
+			}
+		}
+		switch e.Action {
+		case "pack", "pack-feedback", "read_items", "handoff", "theme", "settings", "backup", "backup-all":
+			continue
+		}
+		where := e.Item
+		if where == "" {
+			where = e.Action
+		}
+		note := e.Note
+		if note == "" {
+			note = e.Action
+		}
+		line := fmt.Sprintf("- %s %s %s: %s", e.At, e.Who, where, trimRunes(note, 90))
+		changes = append(changes, line)
+	}
+
+	var decisions, questions []string
+	for name, it := range s.idx.Items {
+		if it == nil || it.Missing || it.Labels.Stage == "parked" {
+			continue
+		}
+		if project != "" && it.Labels.Project != project {
+			continue
+		}
+		switch it.Labels.Kind {
+		case "decision":
+			decisions = append(decisions, name+" — "+trimRunes(it.Line, 80))
+		case "question":
+			questions = append(questions, name+" — "+trimRunes(it.Line, 80))
+		}
+	}
+	sort.Strings(decisions)
+	sort.Strings(questions)
+	if len(decisions) > 6 {
+		decisions = decisions[:6]
+	}
+	if len(questions) > 6 {
+		questions = questions[:6]
+	}
+
+	render := func(n int) string {
+		var b strings.Builder
+		b.WriteString("Second Brain handoff\n")
+		folder := s.folderName
+		if folder == "" {
+			folder = folderBaseName(s.root)
+		}
+		b.WriteString("folder: " + folder + "\n")
+		if project != "" {
+			b.WriteString("project: " + project + "\n")
+		}
+		if p != nil {
+			b.WriteString("plan: " + p.Title + " (" + p.Name + ")\n")
+			b.WriteString("progress: " + planProgress(p) + "\n")
+			var doing, next *Task
+			for i := range p.Tasks {
+				t := &p.Tasks[i]
+				if t.State == "doing" {
+					doing = t
+				} else if t.State == "todo" && next == nil {
+					next = t
+				}
+			}
+			if doing != nil {
+				b.WriteString("now: " + doing.ID + " " + doing.Text + "\n")
+			}
+			if next != nil {
+				b.WriteString("next: " + next.ID + " " + next.Text + "\n")
+			}
+			use := doing
+			if use == nil {
+				use = next
+			}
+			if use != nil && len(use.Items) > 0 {
+				b.WriteString("declared items: " + strings.Join(use.Items, ", ") + "\n")
+			}
+		}
+		b.WriteString("\nsince: " + sinceText + "\n")
+		if len(changes) == 0 {
+			b.WriteString("changes: none\n")
+		} else {
+			b.WriteString("changes:\n")
+			for i, line := range changes {
+				if i >= n {
+					break
+				}
+				b.WriteString(line + "\n")
+			}
+		}
+		b.WriteString("\ndecisions:\n")
+		if len(decisions) == 0 {
+			b.WriteString("none open\n")
+		} else {
+			for _, d := range decisions {
+				b.WriteString("- " + d + "\n")
+			}
+		}
+		b.WriteString("\nquestions:\n")
+		if len(questions) == 0 {
+			b.WriteString("none open\n")
+		} else {
+			for _, q := range questions {
+				b.WriteString("- " + q + "\n")
+			}
+		}
+		b.WriteString("\nStart with the declared items. Call read_items for one by name.\n")
+		return b.String()
+	}
+
+	out := render(10)
+	tok, err := loadTokenizer()
+	if err == nil {
+		capTokens := s.cfg.Cap
+		if capTokens <= 0 {
+			capTokens = packDefaultCap
+		}
+		for n := 10; n > 3 && tok.Count(out) > capTokens; n -= 2 {
+			out = render(n)
+		}
+		out = fmt.Sprintf("%s\ntokens: %d\n", out, tok.Count(out))
+	}
+	s.log(logEntry{Who: "agent", Action: "handoff", Item: plan, Note: sinceText, Tokens: len(out)})
+	return out, nil
+}
+
 func (s *Store) packHead(req PackRequest, id string, capTokens, detail, total, l1, l2, parked, demoted int) string {
 	var b strings.Builder
 	b.WriteString("Second Brain pack\n")
 	b.WriteString("pack: " + id + "\n")
+	name := s.folderName
+	if name == "" {
+		name = folderBaseName(s.root)
+	}
+	b.WriteString("folder: " + name + "\n")
 	if req.Project != "" {
 		b.WriteString("project: " + req.Project + "\n")
 	}
@@ -369,8 +552,9 @@ func needWords(s string) []string {
 	return out
 }
 
-// scoreItem counts matches: same project 2, one matching label 1, one word from
-// the need in the title or first line 1.
+// scoreItem counts matches: same project 2, a label match 1, a need word in
+// the name 2, in the title 1, in the labels 1, or in a link 1. The why line is
+// printed in the pack, so the user can see why an item was sent.
 func scoreItem(it *Item, req PackRequest) (int, []string) {
 	score := 0
 	var why []string
@@ -389,12 +573,32 @@ func scoreItem(it *Item, req PackRequest) (int, []string) {
 		}
 	}
 	if req.Need != "" {
-		hay := strings.ToLower(it.Name + " " + it.Line)
+		name := strings.ToLower(it.Name)
+		line := strings.ToLower(it.Line)
+		labels := strings.ToLower(labelsLine(it.Labels))
+		links := strings.ToLower(strings.Join(it.Labels.Links, " "))
+		hits := 0
 		for _, w := range needWords(req.Need) {
-			if strings.Contains(hay, w) {
-				score++
-				why = append(why, "word: "+w)
+			if hits >= 2 {
 				break
+			}
+			switch {
+			case strings.Contains(name, w):
+				score += 2
+				why = append(why, "name: "+w)
+				hits++
+			case line != "" && strings.Contains(line, w):
+				score++
+				why = append(why, "title: "+w)
+				hits++
+			case labels != "" && strings.Contains(labels, w):
+				score++
+				why = append(why, "labels: "+w)
+				hits++
+			case links != "" && strings.Contains(links, w):
+				score++
+				why = append(why, "link: "+w)
+				hits++
 			}
 		}
 	}
@@ -631,6 +835,36 @@ func (s *Store) callToolLocked(name string, args json.RawMessage) (string, bool)
 			return "give a need, or a plan and a task", true
 		}
 		p, err := s.buildPackLocked(req, "agent")
+		if err != nil {
+			return err.Error(), true
+		}
+		return p.Text, false
+
+	case "handoff":
+		var a struct {
+			Plan    string `json:"plan"`
+			Since   string `json:"since"`
+			Project string `json:"project"`
+		}
+		if err := json.Unmarshal(args, &a); err != nil {
+			return "bad arguments: " + err.Error(), true
+		}
+		out, err := s.handoffLocked(a.Plan, a.Since, a.Project)
+		if err != nil {
+			return err.Error(), true
+		}
+		return out, false
+
+	case "preview_pack":
+		var req PackRequest
+		if err := json.Unmarshal(args, &req); err != nil {
+			return "bad arguments: " + err.Error(), true
+		}
+		if strings.TrimSpace(req.Need) == "" && strings.TrimSpace(req.Plan) == "" {
+			return "give a need, or a plan and a task", true
+		}
+		req.Preview = true
+		p, err := s.buildPackLocked(req, "preview")
 		if err != nil {
 			return err.Error(), true
 		}
@@ -884,14 +1118,15 @@ func slugName(title string) string {
 // toolList is the MCP tool list. Both the page process and the stdio process
 // use this one list.
 func toolList() []map[string]any {
+	str := func(d string) map[string]any { return map[string]any{"type": "string", "description": d} }
 	schema := func(props map[string]any, required ...string) map[string]any {
+		props["folder"] = str("optional folder name or path. Default: the active folder. Call list_folders.")
 		m := map[string]any{"type": "object", "properties": props}
 		if len(required) > 0 {
 			m["required"] = required
 		}
 		return m
 	}
-	str := func(d string) map[string]any { return map[string]any{"type": "string", "description": d} }
 	num := func(d string) map[string]any { return map[string]any{"type": "integer", "description": d} }
 	arr := func(d string) map[string]any {
 		return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": d}
@@ -908,6 +1143,9 @@ func toolList() []map[string]any {
 		},
 	}
 	return []map[string]any{
+		{"name": "list_folders",
+			"description": "Every brain folder, with its name, path, item count and which one is active. Folder tools take an optional folder argument.",
+			"inputSchema": schema(map[string]any{})},
 		{"name": "list_labels",
 			"description": "Every value the app accepts for project, kind, area, stage and from. Call this before you file or label an item.",
 			"inputSchema": schema(map[string]any{})},
@@ -979,6 +1217,23 @@ func toolList() []map[string]any {
 				"cap":     num("token cap for full text. Default 1500, most 50000."),
 				"plan":    str("a plan name. With task, the task's declared items go first."),
 				"task":    str("the task. Leave it out to use the task you started."),
+			})},
+		{"name": "handoff",
+			"description": "A small resume brief for a long conversation: the plan and its next task, changes since a time or pack, open decisions and questions, and the declared items. Use it when you come back to a project after a gap.",
+			"inputSchema": schema(map[string]any{
+				"plan":    str("the plan name. Leave it out for a project-only brief."),
+				"since":   str("an RFC3339 time, or a pack id. Leave it out for the last 10 changes."),
+				"project": str("one project, as list_labels shows it"),
+			})},
+		{"name": "preview_pack",
+			"description": "Build a pack without sending it and without a log line. Use it to see what an agent would get for a need and how many tokens it costs.",
+			"inputSchema": schema(map[string]any{
+				"project": str("the project to work in"),
+				"need":    str("what you are about to do"),
+				"labels":  labels,
+				"cap":     num("token cap for full text. Default 1500, most 50000."),
+				"plan":    str("a plan name"),
+				"task":    str("the task"),
 			})},
 		{"name": "read_items",
 			"description": "Full text of one or more items by name. Use it when a pack gives you a title only. Parked items come with a warning.",

@@ -613,7 +613,7 @@ func (s *Store) Backup() (string, error) {
 		return "", err
 	}
 	if err := walk(s.app, func(p string) bool {
-		return p == filepath.Join(s.app, "tmp") || p == filepath.Join(s.app, "shadow")
+		return p == filepath.Join(s.app, "tmp") || p == filepath.Join(s.app, "shadow") || p == filepath.Join(s.app, "webview2")
 	}); err != nil {
 		_ = zw.Close()
 		_ = f.Close()
