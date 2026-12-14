@@ -2,7 +2,7 @@
 
 One small program on your computer. It watches one folder, labels text files, gives AI agents small task-sized packs, and shows everything on a map.
 
-This is version 2.0.0.
+This is version 2.1.0.
 
 ## Start
 
@@ -38,6 +38,12 @@ Drag files from Explorer onto the page.
 - A name that is taken gets `-2`, never an overwrite.
 - The panel opens so you can label it.
 
+## Labels
+
+Open an item to file it. Every item has a project, kind, area and stage.
+
+The **+** next to a field adds a new value to that list. An agent can use `add_label_value`.
+
 ## Edit text
 
 Open an item and type in the box. Press **Save text** or **Ctrl+S**.
@@ -68,6 +74,14 @@ The **Today** button shows one view:
 
 Click a row to jump to it.
 
+## Plans
+
+The **Plans** column has **+**. Type a title. The app makes the plan note and opens it so you can file it. Add tasks with an agent.
+
+Open a plan and press **Remove plan**. The plan record goes; the note stays in `items\` as a note. **Undo** brings the plan back.
+
+Agents can make and remove plans: `create_plan`, `remove_plan`.
+
 ## Settings
 
 The **Settings** button holds:
@@ -90,7 +104,7 @@ D:\SecondBrain\SecondBrain.exe --mcp
 
 It speaks MCP on stdin and stdout. Only one copy runs. If the page is already open, the agent talks to that copy.
 
-There are 17 tools. The new one is `pack_feedback`: give it the pack id and say whether the pack was enough. The Packs table in Today shows the evidence.
+There are 19 tools. New in 2.1: `remove_plan` and `add_label_value`. `pack_feedback` gives a pack id and says whether the pack was enough; the Packs table in Today shows the evidence.
 
 ## Obsidian
 

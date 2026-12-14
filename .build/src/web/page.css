@@ -65,6 +65,8 @@ section{min-height:0;min-width:0}
   padding:13px 15px 11px;border-bottom:1px solid var(--line);
   font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);
 }
+.colright{display:flex;align-items:center;gap:8px}
+#newPlan{padding:1px 7px;font-size:14px;line-height:1.3}
 #planlist{overflow:auto;flex:1;padding:10px 10px 30px}
 .plan{border:1px solid var(--line);border-radius:10px;background:var(--paper);margin:0 0 9px;overflow:hidden}
 .plan.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
@@ -83,6 +85,7 @@ section{min-height:0;min-width:0}
 .pbar i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .25s}
 .pdone{font-size:11px;color:var(--muted);margin-top:4px}
 .tasks{border-top:1px solid var(--line);padding:5px 6px 7px;background:var(--panel)}
+.pfoot{display:flex;align-items:center;gap:8px;margin-top:5px;padding:7px 2px 1px;border-top:1px solid var(--line)}
 .task{
   display:flex;width:100%;align-items:flex-start;gap:7px;text-align:left;
   background:none;border:0;border-radius:7px;padding:6px 7px;cursor:pointer;

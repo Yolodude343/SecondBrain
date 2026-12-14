@@ -21,7 +21,7 @@ function renderPlans() {
   }
   if (!plans.length) {
     const d = el("div", "empty", "No plans yet.");
-    d.append(el("div", "", "Ask an agent to make one, then its tasks appear here."));
+    d.append(el("div", "", "Press + above, or ask an agent to make one. Tasks appear here."));
     box.append(d);
     return;
   }
@@ -87,6 +87,16 @@ function renderPlans() {
         list.append(b);
       }
       card.append(list);
+      const foot = el("div", "pfoot");
+      const rm = el("button", "btn small danger", "Remove plan");
+      rm.type = "button";
+      rm.title = "Remove the plan record. The note stays in items\\ as a note.";
+      rm.onclick = (e) => {
+        e.stopPropagation();
+        removePlan(p.plan, p.title);
+      };
+      foot.append(rm, el("span", "hint", "The note stays."));
+      card.append(foot);
     }
     box.append(card);
   }
@@ -109,6 +119,45 @@ function renderTaskbar() {
   updateShowAll();
 }
 
+async function makePlan() {
+  const v = window.prompt("New plan title:");
+  if (v === null) return;
+  const title = v.trim();
+  if (!title) return;
+  try {
+    const d = await api("/api/plan/new", { title: title });
+    await refresh();
+    selPlan = d.name;
+    selTask = null;
+    if (today) setToday(false);
+    renderPlans();
+    renderTaskbar();
+    renderMid();
+    await openItem(d.name);
+    toast("New plan " + d.name + " — file the note, then add tasks with an agent");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
+async function removePlan(name, title) {
+  if (!window.confirm("Remove the plan \"" + (title || name) + "\"? The note stays in items\\ as a note. Undo brings the plan back.")) return;
+  try {
+    await api("/api/plan/remove", { name: name });
+    if (selPlan === name) {
+      selPlan = null;
+      selTask = null;
+    }
+    await refresh();
+    renderPlans();
+    renderTaskbar();
+    renderMid();
+    toast("Removed the plan. The note stays — Undo brings it back.");
+  } catch (e) {
+    toast(e.message);
+  }
+}
+
 async function dismissPlan(name, on) {
   try {
     await api("/api/plan/dismiss", { name: name, on: on });
@@ -122,3 +171,5 @@ async function dismissPlan(name, on) {
     toast(e.message);
   }
 }
+
+if ($("newPlan")) $("newPlan").onclick = makePlan;

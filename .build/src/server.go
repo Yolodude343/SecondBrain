@@ -37,6 +37,8 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("/api/search", a.search)
 	mux.HandleFunc("/api/config", a.config)
 	mux.HandleFunc("/api/plan/dismiss", a.planDismiss)
+	mux.HandleFunc("/api/plan/new", a.planNew)
+	mux.HandleFunc("/api/plan/remove", a.planRemove)
 	mux.HandleFunc("/api/backup", a.backup)
 	mux.HandleFunc("/api/health", a.health)
 	mux.HandleFunc("/api/events", a.events)
@@ -409,6 +411,44 @@ func (a *app) planDismiss(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.store.DismissPlan(req.Name, req.On); err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *app) planNew(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	var req struct {
+		Title   string `json:"title"`
+		Project string `json:"project"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	name, err := a.store.CreatePlan(req.Title, req.Project)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "name": name})
+}
+
+func (a *app) planRemove(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, errMethod)
+		return
+	}
+	var req struct {
+		Name string `json:"name"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	if err := a.store.RemovePlan(req.Name); err != nil {
 		writeErr(w, err)
 		return
 	}

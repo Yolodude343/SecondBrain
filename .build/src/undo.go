@@ -81,6 +81,8 @@ func (s *Store) runUndoStep(st undoStep) error {
 		return s.undoPlanStep(st)
 	case "plan-create":
 		return s.undoPlanCreate(st.Item)
+	case "plan-remove":
+		return s.undoPlanRemove(st)
 	}
 	return errStaleStep
 }
@@ -180,6 +182,24 @@ func (s *Store) undoPlanCreate(name string) error {
 	s.saveIndex()
 	s.log(logEntry{Who: "me", Action: "undo-plan-create", Item: name, Version: ver})
 	return s.scanLocked()
+}
+
+// undoPlanRemove puts the plan record and the plan label back. The note never
+// left the folder, so its text is not touched.
+func (s *Store) undoPlanRemove(st undoStep) error {
+	if st.Plan == nil {
+		return errStaleStep
+	}
+	if s.idx.Items[st.Item] == nil {
+		return errNoItem
+	}
+	if _, err := s.applyLabels(st.Item, st.Before, "undo", "me"); err != nil {
+		return err
+	}
+	s.idx.Plans[st.Item] = clonePlan(st.Plan)
+	s.saveIndex()
+	s.log(logEntry{Who: "me", Action: "undo-plan-remove", Item: st.Item, Note: st.Label})
+	return nil
 }
 
 // undoText says in words what one press of Undo will put back.

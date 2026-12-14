@@ -219,6 +219,72 @@ func TestBackupZipHasItemsAndApp(t *testing.T) {
 	}
 }
 
+func TestUserPlanCreateAndRemoveKeepsNote(t *testing.T) {
+	s, base := newStore(t)
+	name, err := s.CreatePlan("User Plan", "")
+	if err != nil || name != "user-plan.md" {
+		t.Fatalf("create plan: %q %v", name, err)
+	}
+	st := s.State()
+	if len(st.Plans) != 1 || st.Plans[0].Plan != name {
+		t.Fatalf("the plan is not in state: %+v", st.Plans)
+	}
+	p := filepath.Join(base, "items", name)
+	raw := readItem(t, p)
+	if !strings.Contains(string(raw), "kind: plan") {
+		t.Fatalf("the new plan note is not kind=plan:\n%s", raw)
+	}
+	if err := s.RemovePlan(name); err != nil {
+		t.Fatalf("remove plan: %v", err)
+	}
+	raw = readItem(t, p)
+	if !strings.Contains(string(raw), "kind: note") || strings.Contains(string(raw), "kind: plan") {
+		t.Fatalf("remove must turn the note into a note:\n%s", raw)
+	}
+	if len(s.State().Plans) != 0 {
+		t.Fatalf("the plan record is still there: %+v", s.State().Plans)
+	}
+	if _, err := s.Undo(); err != nil {
+		t.Fatalf("undo the removal: %v", err)
+	}
+	raw = readItem(t, p)
+	if !strings.Contains(string(raw), "kind: plan") {
+		t.Fatalf("undo did not restore the plan label:\n%s", raw)
+	}
+	if len(s.State().Plans) != 1 {
+		t.Fatalf("undo did not restore the plan: %+v", s.State().Plans)
+	}
+}
+
+func TestAgentPlanRemoveAndLabelValue(t *testing.T) {
+	s, base := newStore(t)
+	if out, isErr := tc(t, s, "create_plan", map[string]any{"plan": "agent-plan", "title": "Agent plan"}); isErr {
+		t.Fatalf("create_plan: %s", out)
+	}
+	if out, isErr := tc(t, s, "add_label_value", map[string]any{"list": "kind", "value": "bug"}); isErr {
+		t.Fatalf("add_label_value: %s", out)
+	}
+	if _, err := s.CreateItem("x.md", []byte("body\n")); err != nil {
+		t.Fatal(err)
+	}
+	if out, isErr := tc(t, s, "label_item", map[string]any{"item": "x.md", "labels": map[string]any{"kind": "bug"}}); isErr {
+		t.Fatalf("label_item with the new value: %s", out)
+	}
+	if it := s.idx.Items["x.md"]; it == nil || it.Labels.Kind != "bug" {
+		t.Fatalf("the new kind was not applied: %+v", it)
+	}
+	if out, isErr := tc(t, s, "remove_plan", map[string]any{"plan": "agent-plan"}); isErr {
+		t.Fatalf("remove_plan: %s", out)
+	}
+	raw := readItem(t, filepath.Join(base, "items", "agent-plan.md"))
+	if !strings.Contains(string(raw), "kind: note") {
+		t.Fatalf("the note was not relabelled:\n%s", raw)
+	}
+	if len(s.State().Plans) != 0 {
+		t.Fatalf("the plan is still in state: %+v", s.State().Plans)
+	}
+}
+
 func TestCreateNoteAndStateAgentAge(t *testing.T) {
 	s, _ := newStore(t)
 	name, err := s.CreateNote("A New Note", "first line")

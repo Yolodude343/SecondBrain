@@ -535,6 +535,14 @@ func (s *Store) Archive(name string, on bool) error {
 }
 
 func (s *Store) AddList(list, value string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.addListLocked(list, value, "me")
+}
+
+// addListLocked is the one writer. The caller holds the lock. The page and an
+// agent can add a value; the log names which one did it.
+func (s *Store) addListLocked(list, value, who string) error {
 	list = strings.ToLower(strings.TrimSpace(list))
 	value = strings.TrimSpace(value)
 	if value == "" {
@@ -546,9 +554,9 @@ func (s *Store) AddList(list, value string) error {
 	if len(value) > 80 {
 		return errors.New("the new value is too long: 80 characters at most")
 	}
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	if who == "" {
+		who = "me"
+	}
 
 	var l *[]string
 	switch list {
@@ -573,7 +581,7 @@ func (s *Store) AddList(list, value string) error {
 		sort.Strings(*l)
 	}
 	s.saveIndex()
-	s.log(logEntry{Who: "me", Action: "list-add", Note: list + ": " + value})
+	s.log(logEntry{Who: who, Action: "list-add", Note: list + ": " + value})
 	return nil
 }
 

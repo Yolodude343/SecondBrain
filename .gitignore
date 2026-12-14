@@ -3,8 +3,6 @@
 /items/*
 !/items/app-spec.md
 !/items/build-plan.md
-!/items/v2-plan.md
-!/items/v2-stage-*-tests.md
 
 # Build output and tools.
 /SecondBrain.exe
@@ -19,5 +17,8 @@
 /.cloud-attachments/
 /.freebuff/
 /.obsidian/workspace.json
+
+# A nested clone of the GitHub repo. The real remote lives on this repo.
+/GITbrain/
 *.zip
 *.tar.gz

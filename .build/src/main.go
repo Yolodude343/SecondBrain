@@ -20,7 +20,7 @@ var errRunning = errors.New("already running")
 // appVersion is the one version string. The agent door refuses to send calls
 // to a copy that reports another version, so a stale copy cannot answer for
 // this build.
-const appVersion = "2.0.0"
+const appVersion = "2.1.0"
 
 func main() {
 	noOpen := flag.Bool("no-open", false, "do not open the browser")

@@ -209,7 +209,7 @@ func (s *Store) getPlanLocked(name string) (planView, error) {
 
 // createPlanLocked makes the note first, then the record. The note is a normal
 // item: it can be read, labelled and linked like any other.
-func (s *Store) createPlanLocked(plan, title, text, project string) (string, error) {
+func (s *Store) createPlanLocked(plan, title, text, project, who string) (string, error) {
 	plan = strings.TrimSpace(plan)
 	if plan == "" {
 		return "", errors.New("give the plan a name")
@@ -229,7 +229,10 @@ func (s *Store) createPlanLocked(plan, title, text, project string) (string, err
 	if title = strings.TrimSpace(title); title == "" {
 		title = strings.TrimSuffix(nm, ".md")
 	}
-	lb := Labels{Project: strings.TrimSpace(project), Kind: "plan", Stage: "draft", From: "agent"}
+	if who == "" {
+		who = "me"
+	}
+	lb := Labels{Project: strings.TrimSpace(project), Kind: "plan", Stage: "draft", From: who}
 	trimLabels(&lb)
 	if err := s.validateLabels(lb); err != nil {
 		return "", err
@@ -260,9 +263,65 @@ func (s *Store) createPlanLocked(plan, title, text, project string) (string, err
 	}
 	s.idx.Plans[nm] = &Plan{Name: nm, Title: title, At: now()}
 	s.saveIndex()
-	s.log(logEntry{Who: "agent", Action: "plan-create", Item: nm, Note: title})
+	s.log(logEntry{Who: who, Action: "plan-create", Item: nm, Note: title})
 	s.pushUndo(undoStep{Kind: "plan-create", Item: nm, Label: "new plan " + nm})
 	return nm, nil
+}
+
+// CreatePlan is the page's door. The title becomes the plan name and the note.
+func (s *Store) CreatePlan(title, project string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return "", errors.New("give the plan a title")
+	}
+	return s.createPlanLocked(title, title, "", project, "me")
+}
+
+// removePlanLocked drops the plan record and turns the plan note into a note.
+// The file and its text stay. One Undo restores the record and the label.
+func (s *Store) removePlanLocked(name, who string) (string, error) {
+	if who == "" {
+		who = "me"
+	}
+	p := s.planLocked(name)
+	if p == nil {
+		return "", fmt.Errorf("no plan called %q. Call list_plans first", name)
+	}
+	name = p.Name
+	it := s.idx.Items[name]
+	if it == nil {
+		return "", errNoItem
+	}
+	beforePlan := clonePlan(p)
+	beforeLabels := it.Labels
+	changed := false
+	if it.Labels.Kind == "plan" {
+		lb := it.Labels
+		lb.Kind = "note"
+		if _, err := s.applyLabels(name, lb, "plan-remove", who); err != nil {
+			return "", err
+		}
+		changed = true
+	}
+	delete(s.idx.Plans, name)
+	s.saveIndex()
+	s.log(logEntry{Who: who, Action: "plan-remove", Item: name, Note: p.Title})
+	s.pushUndo(undoStep{Kind: "plan-remove", Item: name, Plan: beforePlan, Before: beforeLabels, Label: "plan removal of " + name})
+	msg := "Removed the plan " + p.Title + " (" + name + "). The note stays"
+	if changed {
+		msg += ", labelled note"
+	}
+	return msg + ". Undo brings the plan back.", nil
+}
+
+// RemovePlan is the page's door for a plan removal.
+func (s *Store) RemovePlan(name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, err := s.removePlanLocked(name, "me")
+	return err
 }
 
 func (s *Store) addTaskLocked(plan, text string, items []string) (string, error) {

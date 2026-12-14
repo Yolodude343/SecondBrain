@@ -432,6 +432,19 @@ func (s *Store) callToolLocked(name string, args json.RawMessage) (string, bool)
 		b, _ := json.MarshalIndent(s.idx.Lists, "", "  ")
 		return string(b), false
 
+	case "add_label_value":
+		var a struct {
+			List  string `json:"list"`
+			Value string `json:"value"`
+		}
+		if err := json.Unmarshal(args, &a); err != nil {
+			return "bad arguments: " + err.Error(), true
+		}
+		if err := s.addListLocked(a.List, a.Value, "agent"); err != nil {
+			return err.Error(), true
+		}
+		return "Added \"" + strings.TrimSpace(a.Value) + "\" to the " + strings.ToLower(strings.TrimSpace(a.List)) + " list. The page's + does the same.", false
+
 	case "list_projects":
 		type row struct {
 			Project string `json:"project"`
@@ -493,11 +506,24 @@ func (s *Store) callToolLocked(name string, args json.RawMessage) (string, bool)
 		if err := json.Unmarshal(args, &a); err != nil {
 			return "bad arguments: " + err.Error(), true
 		}
-		nm, err := s.createPlanLocked(a.Plan, a.Title, a.Text, a.Project)
+		nm, err := s.createPlanLocked(a.Plan, a.Title, a.Text, a.Project, "agent")
 		if err != nil {
 			return err.Error(), true
 		}
 		return "Created " + nm + ". Add the steps with add_task, in the order they will be done.", false
+
+	case "remove_plan":
+		var a struct {
+			Plan string `json:"plan"`
+		}
+		if err := json.Unmarshal(args, &a); err != nil {
+			return "bad arguments: " + err.Error(), true
+		}
+		out, err := s.removePlanLocked(a.Plan, "agent")
+		if err != nil {
+			return err.Error(), true
+		}
+		return out, false
 
 	case "add_task":
 		var a struct {
@@ -885,6 +911,12 @@ func toolList() []map[string]any {
 		{"name": "list_labels",
 			"description": "Every value the app accepts for project, kind, area, stage and from. Call this before you file or label an item.",
 			"inputSchema": schema(map[string]any{})},
+		{"name": "add_label_value",
+			"description": "Add a new value to the project, kind, area or stage list. Use it when the value you need is not in list_labels. The page's + does the same.",
+			"inputSchema": schema(map[string]any{
+				"list":  str("project, kind, area or stage"),
+				"value": str("the new value, one line, 80 characters at most"),
+			}, "list", "value")},
 		{"name": "list_projects",
 			"description": "Each project with how many items and how many parked items it has.",
 			"inputSchema": schema(map[string]any{})},
@@ -902,6 +934,9 @@ func toolList() []map[string]any {
 				"text":    str("the plan in your own words, in Markdown"),
 				"project": str("one value from list_labels.project"),
 			}, "plan", "title")},
+		{"name": "remove_plan",
+			"description": "Remove a plan record. The plan note stays in items\\ and becomes a note; its text is not deleted. Undo brings the plan back.",
+			"inputSchema": schema(map[string]any{"plan": str("the plan name")}, "plan")},
 		{"name": "add_task",
 			"description": "Add one task to a plan. Tasks keep the order you add them, and a task never moves.",
 			"inputSchema": schema(map[string]any{
