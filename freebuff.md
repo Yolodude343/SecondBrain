@@ -88,12 +88,14 @@ SecondBrain.exe --port 7788                  another port for this run
 
 `v4_test.go` covers the new features. Existing tests: `store_test.go`, `plan_test.go`, `undo_test.go`, `v2_test.go`, `v3_test.go`, `pack_test.go`, `door_test.go`, `token_test.go`, `audit_test.go`.
 
-## Release and clean install
+## Release and clean install — DONE
 
-- Commit source/docs, push `main`, tag `v4.0.0`, create release with `dist/SecondBrain-4.0.0-win64.zip` and SHA256.
-- Back up the old `D:\SecondBrain` private data (`items\`, `app\` config/index/plans/log, docs) to `D:\Backups\` before the clean install.
-- Clean install: download the release zip into `D:\Second_Brain`, unpack, start. Old 5 items and plans do not migrate.
-- Verify on the clean copy: ping version 4.0.0, empty state, add project, create rule, checks, MCP scoped call, onboarding, page controls. Then remove the old `D:\SecondBrain` folder.
+- Commit `499b397` on `main`, tag `v4.0.0`, release: https://github.com/Yolodude343/SecondBrain/releases/tag/v4.0.0
+- Asset `SecondBrain-4.0.0-win64.zip`: 5,529,569 bytes; SHA-256 `88829f5a82050ed0d91a5eec6c3cde7e0d30b0826f1a4ca151b73ad063a5ac6e` (downloaded asset hash matches `dist/SHA256.txt`). Exe inside: 12,805,120 bytes; SHA-256 `976917a8b8fa173a6c6f1cf008ac6021d5d8f63e955d14906aa438c911a96771`.
+- Backup of old workspace private data: `D:\Backups\SecondBrain-v4-preinstall-2026-12-18.zip` (29 MB, sha256 `dd614cf28fd4969c0eb857406d782b65448e9cf2df83b5742acbc3235c76a23e`; holds `items\`, `app\`, docs and `dist\`).
+- Clean install from the GitHub release asset into `D:\Second_Brain` (exe, README.md, Start Second Brain.cmd). Verified live on port 7777: ping 4.0.0, page v4.0.0, empty state, workspace dirs created; added a temp project and check, created a rule, Connect AI info (`--mcp --folder D:\Second_Brain --scope demo`, onboarding text, clients listed), connection test ok, scoped pack carried the rule and only the demo project. Real MCP stdio through the clean exe: initialize 4.0.0, 29 tools, `get_scope`, `read_items` refused before a pack, pack, `run_check` passed (exit 0), rule read by name. Test additions were removed and the workspace was reset to empty (`items 0 plans 0 projects 0 rules 0`); app stopped.
+- Old `D:\SecondBrain` removed after the backup and clean-install checks. Tests: 96 pass; `go vet`, `gofmt`, `node --check` clean; temp live-copy MCP/HTTP test passed before release.
+- Not verified: visual look of the page and 4K layouts in a real window (no screenshot/click-through), and a real external AI client using a generated config (Claude Desktop/Cursor/VS Code are not installed here).
 
 ## Rules that must not change
 
