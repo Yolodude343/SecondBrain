@@ -2,6 +2,13 @@
 
 Written 18 December 2026, after v4.0.0. Read this file first.
 
+## v4.0.1 — Claude Desktop detection
+
+- Settings → Connect AI now detects Claude Desktop on Windows even before a config file exists. `claudeDesktopInstalled` checks the per-user installer paths (`AnthropicClaude`, `Programs\Claude`, `Programs\claude-desktop`, `Claude\claude.exe`), the Store/MSIX package (`%LOCALAPPDATA%\Packages\Claude_*`, `%LOCALAPPDATA%\Claude-Data\claude_*`, the `WindowsApps` alias) and `%ProgramFiles%\WindowsApps\Claude_*`. A config file or folder still counts as detected.
+- Connect creates `%APPDATA%\Claude` when Claude Desktop is installed but the folder is missing, then merges the profile and keeps a `.bak`. It still refuses when Claude Desktop is not detected.
+- New test `TestClaudeDesktopDetectionAndConfigFolder` covers empty machines, config folder, Store package/data/alias, per-user installs, Program Files package, folder creation, merge with existing servers and refusal without an install.
+- `appVersion = "4.0.1"`, page and README bumped. Tests: 97.
+
 ## Where v4 stands
 
 - **One workspace, one agent door.** The install folder is the workspace: `items\` (notes with headers), `rules\` (shared, read-only for agents), `projects\` (project homes; external folders are linked in place), `app\`, `backups\`.

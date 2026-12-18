@@ -143,21 +143,10 @@ func connectClients(name, exe string, args []string, root, project string) []Con
 			vscodePath = filepath.Join(cfgDir, "Code", "User", "mcp.json")
 		}
 	}
-	detected := func(p string) bool {
-		if p == "" {
-			return false
-		}
-		if _, err := os.Stat(p); err == nil {
-			return true
-		}
-		if _, err := os.Stat(filepath.Dir(p)); err == nil {
-			return true
-		}
-		return false
-	}
+	detected := configOrFolderExists
 	claude := ConnectClient{
 		ID: "claude-desktop", Name: "Claude Desktop", Format: "mcpServers",
-		ConfigPath: claudePath, Detected: detected(claudePath),
+		ConfigPath: claudePath, Detected: claudeDesktopDetected(claudePath, os.Getenv("LOCALAPPDATA"), os.Getenv("ProgramFiles")),
 		Snippet: jsonClientSnippet(name, exe, args, "mcpServers", nil),
 		Help:    "Claude Desktop: Settings > Developer > Edit Config, paste the mcpServers entry, then restart Claude Desktop.",
 	}
@@ -184,6 +173,66 @@ func connectClients(name, exe string, args []string, root, project string) []Con
 		Help:    "Codex: add this block to ~/.codex/config.toml, then start a new session.",
 	}
 	return []ConnectClient{claude, cursor, code, claudeCode, codex}
+}
+
+func pathExists(p string) bool {
+	if p == "" {
+		return false
+	}
+	_, err := os.Stat(p)
+	return err == nil
+}
+
+func configOrFolderExists(p string) bool {
+	if p == "" {
+		return false
+	}
+	return pathExists(p) || pathExists(filepath.Dir(p))
+}
+
+func globHasMatch(pattern string) bool {
+	m, err := filepath.Glob(pattern)
+	return err == nil && len(m) > 0
+}
+
+// claudeDesktopInstalled checks common Claude Desktop install locations on
+// Windows: the per-user installer and the Store (MSIX) package.
+func claudeDesktopInstalled(localAppData, programFiles string) bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	if localAppData != "" {
+		for _, rel := range []string{
+			filepath.Join("AnthropicClaude", "claude.exe"),
+			filepath.Join("Programs", "Claude", "Claude.exe"),
+			filepath.Join("Programs", "claude-desktop", "Claude.exe"),
+			filepath.Join("Claude", "claude.exe"),
+			filepath.Join("Microsoft", "WindowsApps", "claude-desktop.exe"),
+		} {
+			if pathExists(filepath.Join(localAppData, rel)) {
+				return true
+			}
+		}
+		for _, pat := range []string{
+			filepath.Join(localAppData, "Packages", "Claude_*"),
+			filepath.Join(localAppData, "Claude-Data", "claude_*"),
+			filepath.Join(localAppData, "Microsoft", "WindowsApps", "Claude_*"),
+		} {
+			if globHasMatch(pat) {
+				return true
+			}
+		}
+	}
+	if programFiles == "" {
+		programFiles = `C:\Program Files`
+	}
+	return globHasMatch(filepath.Join(programFiles, "WindowsApps", "Claude_*"))
+}
+
+// claudeDesktopDetected is true when the config exists or Claude Desktop is
+// installed in a known location.
+func claudeDesktopDetected(configPath, localAppData, programFiles string) bool {
+	return configOrFolderExists(configPath) || claudeDesktopInstalled(localAppData, programFiles)
 }
 
 func shellQuote(s string) string {
@@ -247,8 +296,15 @@ func WriteMCPConfig(clientID, project, base string, exe string) (string, error) 
 	if path == "" {
 		return "", fmt.Errorf("could not find the home folder for this client")
 	}
-	if _, err := os.Stat(filepath.Dir(path)); err != nil {
-		return "", fmt.Errorf("%s does not look installed: its config folder %s is missing", clientID, filepath.Dir(path))
+	dir := filepath.Dir(path)
+	if !pathExists(dir) {
+		if clientID == "claude-desktop" && claudeDesktopInstalled(os.Getenv("LOCALAPPDATA"), os.Getenv("ProgramFiles")) {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return "", fmt.Errorf("could not create the Claude config folder %s: %v", dir, err)
+			}
+		} else {
+			return "", fmt.Errorf("%s does not look installed: its config folder %s is missing", clientID, dir)
+		}
 	}
 	if err := mergeMCPConfigFile(path, key, name, exe, args, true); err != nil {
 		return "", err

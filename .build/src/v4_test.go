@@ -912,12 +912,145 @@ func TestConnectOnboardingAndMCPConfigMerge(t *testing.T) {
 	}
 }
 
+func TestClaudeDesktopDetectionAndConfigFolder(t *testing.T) {
+	root := t.TempDir()
+	emptyLocal := filepath.Join(root, "local-empty")
+	emptyPF := filepath.Join(root, "pf-empty")
+	if err := os.MkdirAll(emptyLocal, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(emptyPF, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Fresh PC: no config, no install files.
+	if claudeDesktopInstalled(emptyLocal, emptyPF) {
+		t.Errorf("Claude Desktop must not be detected on an empty machine")
+	}
+	if claudeDesktopDetected(filepath.Join(root, "nope", "Claude", "claude_desktop_config.json"), emptyLocal, emptyPF) {
+		t.Errorf("missing config and install must not be detected")
+	}
+	// Existing config folder counts as detected.
+	cfgDir := filepath.Join(root, "appdata", "Claude")
+	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !claudeDesktopDetected(filepath.Join(cfgDir, "claude_desktop_config.json"), emptyLocal, emptyPF) {
+		t.Errorf("existing config folder must be detected")
+	}
+	// Store (MSIX) package layout and data folders.
+	storeLocal := filepath.Join(root, "local-store")
+	if err := os.MkdirAll(filepath.Join(storeLocal, "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !claudeDesktopInstalled(storeLocal, emptyPF) {
+		t.Errorf("Claude Desktop Store package was not detected")
+	}
+	dataLocal := filepath.Join(root, "local-data")
+	if err := os.MkdirAll(filepath.Join(dataLocal, "Claude-Data", "claude_pzs8sxrjxfjjc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !claudeDesktopInstalled(dataLocal, emptyPF) {
+		t.Errorf("Claude Desktop data folder was not detected")
+	}
+	aliasLocal := filepath.Join(root, "local-alias")
+	v4write(t, filepath.Join(aliasLocal, "Microsoft", "WindowsApps", "Claude_pzs8sxrjxfjjc", "claude-desktop.exe"), "alias")
+	if !claudeDesktopInstalled(aliasLocal, emptyPF) {
+		t.Errorf("Claude Desktop Store alias was not detected")
+	}
+	// Per-user installer layouts.
+	userLocal := filepath.Join(root, "local-user")
+	v4write(t, filepath.Join(userLocal, "AnthropicClaude", "claude.exe"), "exe")
+	if !claudeDesktopInstalled(userLocal, emptyPF) {
+		t.Errorf("Claude Desktop per-user install was not detected")
+	}
+	programsLocal := filepath.Join(root, "local-programs")
+	v4write(t, filepath.Join(programsLocal, "Programs", "Claude", "Claude.exe"), "exe")
+	if !claudeDesktopInstalled(programsLocal, emptyPF) {
+		t.Errorf("Claude Desktop Programs install was not detected")
+	}
+	// Program Files WindowsApps package.
+	pf := filepath.Join(root, "pf")
+	v4write(t, filepath.Join(pf, "WindowsApps", "Claude_19.9903.1.0_x64__pzs8sxrjxfjjc", "app", "Claude.exe"), "exe")
+	if !claudeDesktopInstalled(emptyLocal, pf) {
+		t.Errorf("Claude Desktop WindowsApps package was not detected")
+	}
+	if runtime.GOOS != "windows" {
+		return
+	}
+	base := filepath.Join(root, "workspace")
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Connect creates the missing config folder when Claude Desktop is installed.
+	appData := filepath.Join(root, "appdata-write")
+	localW := filepath.Join(root, "local-write")
+	if err := os.MkdirAll(filepath.Join(localW, "Packages", "Claude_test"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("APPDATA", appData)
+	t.Setenv("LOCALAPPDATA", localW)
+	path, err := WriteMCPConfig("claude-desktop", "alpha", base, "SecondBrain.exe")
+	if err != nil {
+		t.Fatalf("write config for installed Claude Desktop: %v", err)
+	}
+	wantPath := filepath.Join(appData, "Claude", "claude_desktop_config.json")
+	if path != wantPath {
+		t.Errorf("config path = %q, want %q", path, wantPath)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("config was not written: %v", err)
+	}
+	var doc struct {
+		MCPServers map[string]map[string]any `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("written config is not JSON: %v", err)
+	}
+	if doc.MCPServers["second-brain-alpha"] == nil {
+		t.Errorf("written config lacks the server entry: %s", raw)
+	}
+	// A second connect merges with existing servers and keeps a .bak.
+	v4write(t, path, "{\n  \"mcpServers\": {\n    \"other\": {\"command\": \"other.exe\", \"args\": []}\n  },\n  \"theme\": \"dark\"\n}\n")
+	if _, err := WriteMCPConfig("claude-desktop", "alpha", base, "SecondBrain.exe"); err != nil {
+		t.Fatalf("merge into existing config: %v", err)
+	}
+	merged, _ := os.ReadFile(path)
+	var after struct {
+		Theme      string                    `json:"theme"`
+		MCPServers map[string]map[string]any `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(merged, &after); err != nil {
+		t.Fatalf("merged config is not JSON: %v", err)
+	}
+	if after.Theme != "dark" || after.MCPServers["other"] == nil || after.MCPServers["second-brain-alpha"] == nil {
+		t.Errorf("merge lost data: %s", merged)
+	}
+	if _, err := os.Stat(path + ".bak"); err != nil {
+		t.Errorf("missing .bak backup: %v", err)
+	}
+	// Without an install, Connect refuses and creates no folder.
+	appDataNone := filepath.Join(root, "appdata-none")
+	localNone := filepath.Join(root, "local-none")
+	if err := os.MkdirAll(localNone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("APPDATA", appDataNone)
+	t.Setenv("LOCALAPPDATA", localNone)
+	if _, err := WriteMCPConfig("claude-desktop", "alpha", base, "SecondBrain.exe"); err == nil {
+		t.Errorf("must refuse when Claude Desktop is not installed")
+	}
+	if _, err := os.Stat(filepath.Join(appDataNone, "Claude")); !os.IsNotExist(err) {
+		t.Errorf("must not create the config folder without an install")
+	}
+}
+
 func TestPageHasV4ControlsAndHighDPI(t *testing.T) {
 	page, err := files.ReadFile("page.html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"v4.0.0", "reviewBtn", "projectList", "ruleList", "connectProj", "connectCopy", "connectTest", "max=\"200000\""} {
+	for _, want := range []string{"v4.0.1", "reviewBtn", "projectList", "ruleList", "connectProj", "connectCopy", "connectTest", "max=\"200000\""} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("page.html lacks %q", want)
 		}

@@ -2,7 +2,7 @@
 
 One small program on your computer. It holds your notes, code projects and global rules in one workspace, watches project folders in place, runs the checks you allow, gives AI agents one scoped door with a mandatory pack, and shows everything on a map.
 
-This is version 4.0.0. It runs at the full resolution of your display, up to 4K and beyond.
+This is version 4.0.1. It runs at the full resolution of your display, up to 4K and beyond.
 
 ## Start
 
@@ -87,7 +87,7 @@ Every AI session is one **run**. The **Review** button in the top bar shows the 
 Open **Settings → Connect AI**. Pick a project, then:
 
 1. **Copy onboarding prompt** and paste it into your AI. It explains the tools, the scope, the pack-first rule and the write rules.
-2. Or connect a client: the page detects Claude Desktop, Cursor and VS Code. **Connect** merges a profile into a JSON client config, keeps your other servers, and makes a `.bak` copy first. Claude Code and Codex get a copyable snippet.
+2. Or connect a client: the page detects Claude Desktop (including the Store install), Cursor and VS Code. **Connect** merges a profile into a JSON client config, keeps your other servers, and makes a `.bak` copy first. For a new Claude Desktop install, it creates the config folder first. Claude Code and Codex get a copyable snippet.
 3. **Test connection** calls the scoped door once and shows the item, rule and project counts.
 
 Each profile runs the same exe with:
@@ -103,7 +103,7 @@ SecondBrain.exe --mcp --folder D:\Second_Brain --scope myapp
 ### Pasteable AI onboarding section
 
 ```
-## Working with Second Brain (v4.0.0)
+## Working with Second Brain (v4.0.1)
 
 You have Second Brain MCP tools for this workspace. Use them for every read,
 search, edit and label in the workspace instead of file or shell tools.
@@ -270,7 +270,7 @@ The app window is DPI aware and uses the real pixels of the monitor. The page ha
 
 ## Download
 
-Get the zip from the [v4.0.0 release](https://github.com/Yolodude343/SecondBrain/releases/tag/v4.0.0). It holds the exe, this README and a start file. The release page also has the SHA-256.
+Get the zip from the [v4.0.1 release](https://github.com/Yolodude343/SecondBrain/releases/tag/v4.0.1). It holds the exe, this README and a start file. The release page also has the SHA-256.
 
 ## If something is wrong
 
@@ -296,4 +296,4 @@ Use **Settings → Back up now**. The zip goes to `backups\`. You can also copy 
 
 ## Development status
 
-Version 4.0.0. Built and tested with Go tests and `node --check`. See `freebuff.md` for the handover.
+Version 4.0.1. Built and tested with Go tests and `node --check`. See `freebuff.md` for the handover.
