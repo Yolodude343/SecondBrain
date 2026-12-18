@@ -109,6 +109,27 @@ function renderEditor(d) {
     box.append(forget);
   }
   if (d.note) box.append(el("div", "note", d.note));
+  if (d.stale) {
+    const sb = el("div", "note stale");
+    sb.append(el("b", "", "Needs update: "), document.createTextNode((d.staleWhy || []).join("; ") + " "));
+    const mr = el("button", "btn small", "Mark reviewed");
+    mr.type = "button";
+    mr.title = "Clear the needs-update mark. This file is now up to date.";
+    mr.onclick = async () => {
+      try {
+        await api("/api/review", { name: d.name, on: false });
+        await refresh();
+        await openItem(d.name, true);
+        toast("Marked " + d.name + " as reviewed");
+      } catch (e) { toast(e.message); }
+    };
+    sb.append(mr);
+    box.append(sb);
+  }
+  const inProject = !!d.scope;
+  const isRule = String(d.name).startsWith("rules/");
+  if (inProject) box.append(el("div", "hintline", "Project file in " + d.scope + ". Read and written in place; labels live in the app index, not in the file."));
+  if (isRule) box.append(el("div", "hintline", "Global rule: shared with every project and read-only for agents. You can edit it here; every pack includes the rules."));
   if (!d.writable && !d.missing) {
     box.append(el("div", "note", "This file type is an item with labels, but its text is not read. Packs mention its name only."));
   }
@@ -118,7 +139,7 @@ function renderEditor(d) {
   const grid = el("div", "grid");
   // A just-dropped text file has no header yet. Start it as a note/idea; the
   // person can change either one before File it writes the header.
-  const fresh = d.writable && !d.header;
+  const fresh = d.writable && !d.header && !inProject && !isRule;
   grid.append(field("project", "Project", S.lists.project, d.labels.project, true));
   grid.append(field("kind", "Kind", S.lists.kind, d.labels.kind || (fresh ? "note" : ""), true));
   grid.append(field("area", "Area", S.lists.area, d.labels.area, true));
@@ -147,11 +168,24 @@ function renderEditor(d) {
   arc.type = "button";
   arc.title = parked ? "Set the stage back to draft, so packs may send the text" : "Set stage: parked. Packs send the title only";
   arc.onclick = () => doArchive(d.name, !parked);
+  const flag = el("button", "btn", "Flag for review");
+  flag.type = "button";
+  flag.title = "Ask for this file to be revised later";
+  flag.onclick = async () => {
+    const why = window.prompt("Why does " + d.name + " need an update?", "");
+    if (why === null) return;
+    try {
+      await api("/api/review", { name: d.name, on: true, reason: why.trim() });
+      await refresh();
+      await openItem(d.name, true);
+      toast("Flagged " + d.name + " for review");
+    } catch (e) { toast(e.message); }
+  };
   const hist = el("button", "btn", "History");
   hist.type = "button";
   hist.title = "Older copies of this file. Put any of them back.";
   hist.onclick = () => toggleHistory(d.name);
-  foot.append(save, arc, hist);
+  foot.append(save, arc, flag, hist);
   if (!d.missing) {
     const del = el("button", "btn danger", "Delete");
     del.type = "button";
@@ -171,13 +205,9 @@ function renderEditor(d) {
     ta.value = d.body !== undefined ? d.body : (d.text || "");
     ta.spellcheck = false;
     ta.setAttribute("aria-label", "The text of " + d.name);
+    // Ctrl+S is handled once, by the document listener in keys.js. A second
+    // handler here saved twice and the second save failed on the old hash.
     ta.addEventListener("input", () => { textDirty = true; });
-    ta.addEventListener("keydown", (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        saveText();
-      }
-    });
     box.append(ta);
     const bar = el("div", "editbar");
     const saveT = el("button", "btn primary small", "Save text");
@@ -186,7 +216,7 @@ function renderEditor(d) {
     if (d.truncated) {
       ta.readOnly = true;
       saveT.disabled = true;
-      saveT.title = "This file is larger than 64 KB. Use an outside editor.";
+      saveT.title = "This file is larger than 8 MB. Use an outside editor.";
     }
     const revert = el("button", "btn small", "Revert");
     revert.type = "button";
@@ -197,12 +227,11 @@ function renderEditor(d) {
     };
     bar.append(saveT, revert, el("span", "hint", "The label header is not shown and is kept as it is. A copy is made before every save."));
     box.append(bar);
-    if (d.truncated) box.append(el("div", "note", "This file is larger than 64 KB. The editor is read-only here; use an outside editor. Nothing is saved from this page."));
+    if (d.truncated) box.append(el("div", "note", "This file is larger than 8 MB. The editor is read-only here; use an outside editor. Nothing is saved from this page."));
   } else if (d.text && !d.missing) {
     const pre = el("pre", "preview");
     pre.textContent = d.body !== undefined ? d.body : d.text;
     box.append(pre);
-    if (d.truncated) box.append(el("div", "note", "The preview shows the first 64 KB of this file."));
   }
 }
 
@@ -238,6 +267,7 @@ async function toggleHistory(name) {
 }
 
 async function doRestore(name, v) {
+  if (!canLeaveText("put an older copy back")) return;
   if (!window.confirm("Put the copy from " + when(v.at) + " back? The current text is saved first.")) return;
   try {
     await api("/api/restore", { name: name, file: v.file });
@@ -255,7 +285,7 @@ function armDelete(name, btn) {
   if (document.getElementById("del-confirm")) return;
   const row = el("div", "confirm");
   row.id = "del-confirm";
-  row.append(el("span", "", "Delete " + name + "? The file leaves items\\. A copy stays in app\\.versions, so Undo can put it back."));
+  row.append(el("span", "", "Delete " + name + "? The file is removed from disk. A copy stays in app\\.versions, so Undo can put it back."));
   const yes = el("button", "btn danger", "Yes, delete the file");
   yes.type = "button";
   yes.onclick = async () => {
@@ -280,6 +310,12 @@ async function addValue(list, title) {
   if (v === null) return;
   const val = v.trim();
   if (!val) return;
+  // The list refreshes the open item. Keep the text that is not saved yet.
+  if (textDirty) {
+    if (!window.confirm("Save your text before adding this value?")) return;
+    await saveText();
+    if (textDirty) return;
+  }
   try {
     await api("/api/list/add", { list: list, value: val });
     await refresh();
@@ -355,7 +391,7 @@ async function saveText() {
   const ta = document.querySelector(".editor");
   if (!ta) return;
   if (ta.readOnly) {
-    toast("This file is larger than 64 KB. Save is off here; use an outside editor.");
+    toast("This file is larger than 8 MB. Save is off here; use an outside editor.");
     return;
   }
   try {
@@ -371,6 +407,11 @@ async function saveText() {
 }
 
 async function doArchive(name, on) {
+  if (textDirty) {
+    if (!window.confirm("Save your text before " + (on ? "archiving" : "unparking") + "?")) return;
+    await saveText();
+    if (textDirty) return;
+  }
   try {
     await api("/api/archive", { name: name, on: on });
     await refresh();

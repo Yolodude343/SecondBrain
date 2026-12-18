@@ -64,7 +64,10 @@ func (s *Store) Delete(name string) (string, error) {
 		return "", errors.New("this file is already gone. Use Forget to clear it")
 	}
 
-	p := filepath.Join(s.items, name)
+	p := s.pathLocked(name)
+	if p == "" {
+		return "", errNoItem
+	}
 	raw, err := os.ReadFile(p)
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
@@ -86,6 +89,7 @@ func (s *Store) Delete(name string) (string, error) {
 	delete(s.idx.Plans, name)
 	_ = os.Remove(filepath.Join(s.shadow, name))
 	s.dropUndoFor(name)
+	s.idx.Rev++
 	s.saveIndex()
 	s.log(logEntry{Who: "me", Action: "delete", Item: name, Version: ver})
 	if ver != "" {
@@ -103,7 +107,10 @@ func (s *Store) restoreVersion(name, ver string) error {
 	if err != nil {
 		return errStaleStep
 	}
-	dest := filepath.Join(s.items, name)
+	dest := s.pathLocked(name)
+	if dest == "" {
+		return errStaleStep
+	}
 	// Trap: never overwrite without a version first. If the file changed since
 	// the last scan, keep those bytes too, or an edit typed a second ago is
 	// gone. The old copy alone is not enough.
@@ -120,7 +127,10 @@ func (s *Store) restoreVersion(name, ver string) error {
 // applyRestored writes one old copy over the item, tells the index exactly
 // what the file is now, and scans. Nothing is saved here: the caller does that.
 func (s *Store) applyRestored(name string, raw []byte, action, ver string) error {
-	dest := filepath.Join(s.items, name)
+	dest := s.pathLocked(name)
+	if dest == "" {
+		return errStaleStep
+	}
 	if err := s.writeAtomic(dest, raw); err != nil {
 		return err
 	}
@@ -128,29 +138,40 @@ func (s *Store) applyRestored(name string, raw []byte, action, ver string) error
 		if info, err := os.Stat(dest); err == nil {
 			it.Size = info.Size()
 			it.Mod = info.ModTime().UnixMilli()
+			it.Reviewed = info.ModTime().UnixMilli()
 		}
 		it.Hash = hashBytes(raw)
 		it.Line = lineOf(raw)
 		it.Missing = false
+		it.NeedsReview = false
+		it.NeedsWhy = ""
 		// Make the index match the bytes that are on disk now, or the next
 		// scan sees a change and pushes a fake outside-edit step.
 		if body, note := decodeText(raw); note == "" {
 			it.Text = true
-			if h := parseHeader(body); h.has {
-				it.Header = true
-				it.Labels = h.labels
-				it.Note = ""
+			it.Writable = true
+			if s.headerFileLocked(name) {
+				if h := parseHeader(body); h.has {
+					it.Header = true
+					it.Labels = h.labels
+					it.Note = ""
+				} else {
+					it.Note = "header missing. Labels kept from the app index."
+				}
 			} else {
-				it.Note = "header missing. Labels kept from the app index."
+				it.Header = false
+				it.Note = ""
 			}
 		} else {
 			it.Note = note
 			it.Text = false
+			it.Writable = false
 		}
+		s.idx.Rev++
 		s.writeShadow(name, raw)
 		s.saveIndex()
 	}
-	s.log(logEntry{Who: "me", Action: action, Item: name, Version: ver})
+	s.log(logEntry{Who: "me", Action: action, Item: name, Version: ver, AfterHash: hashBytes(raw)})
 	return s.scanLocked()
 }
 
@@ -220,7 +241,10 @@ func (s *Store) Restore(name, file string) (string, error) {
 	if err != nil {
 		return "", errors.New("there is no saved copy with that name")
 	}
-	p := filepath.Join(s.items, name)
+	p := s.pathLocked(name)
+	if p == "" {
+		return "", errNoItem
+	}
 	before := ""
 	if cur, err := os.ReadFile(p); err == nil {
 		if before, err = s.writeVersion(name, cur, "before-restore"); err != nil {
@@ -248,13 +272,17 @@ func (s *Store) restoreDeleted(name, ver string, pb *Plan) error {
 	if err != nil {
 		return errStaleStep
 	}
-	dest := filepath.Join(s.items, name)
+	dest := s.pathLocked(name)
+	if dest == "" {
+		return errStaleStep
+	}
 	if _, err := os.Stat(dest); err == nil {
 		return errStaleStep
 	}
 	if err := s.writeAtomic(dest, raw); err != nil {
 		return err
 	}
+	s.idx.Rev++
 	s.log(logEntry{Who: "me", Action: "restore", Item: name, Version: ver})
 	if err := s.scanLocked(); err != nil {
 		return err

@@ -44,6 +44,7 @@ header{
 }
 .btn:hover{background:var(--accent-soft);border-color:var(--accent)}
 .btn:disabled{opacity:.45;cursor:default}
+.btn.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft);font-weight:600}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--panel);font-weight:600}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.danger{color:#b4553f;border-color:#e0c3b9}
@@ -300,7 +301,43 @@ pre.preview{
 .palrow .plabel{font-weight:600}
 .palrow .psub{color:var(--muted);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .palhint{display:flex;gap:14px;padding:8px 15px;border-top:1px solid var(--line);color:var(--muted);font-size:10.5px}
-.sheet{width:min(620px,100%);background:var(--panel);border:1px solid var(--line-2);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.25);overflow:hidden}
+.sheet{width:min(760px,100%);background:var(--panel);border:1px solid var(--line-2);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.25);overflow:hidden;display:flex;flex-direction:column;max-height:88vh}
+.sheet .setbody{overflow:auto}
+.sheet.review{width:min(1200px,100%);max-height:90vh}
+.reviewbody{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:0;flex:1;overflow:hidden}
+.runlist{border-right:1px solid var(--line);overflow:auto;padding:10px;display:flex;flex-direction:column;gap:8px;background:var(--paper)}
+.runcard{display:block;text-align:left;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:9px 10px;cursor:pointer}
+.runcard:hover{border-color:var(--accent)}
+.runcard.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.runcard.openrun{border-left:3px solid var(--warn)}
+.runtop{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px}
+.runid{font-weight:650;font-size:13px}
+.runmeta{font-size:11px;color:var(--muted);line-height:1.45}
+.rundetail{overflow:auto;padding:14px 16px 30px;min-width:0}
+.runhead{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;justify-content:space-between;margin-bottom:10px}
+.runhtxt b{font-size:15px}
+.btnrow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.runchecks{margin:10px 0 14px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--paper)}
+.diffcard{border:1px solid var(--line);border-radius:10px;background:var(--panel);margin:0 0 12px;overflow:hidden}
+.diffhead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--paper);font-size:12.5px}
+pre.diff{margin:0;padding:10px 12px;max-height:360px;overflow:auto;font:12px/1.55 Consolas,"Cascadia Mono",monospace;white-space:pre;background:var(--panel)}
+.dl{display:block}
+.dl.add{background:rgba(59,150,100,.16);color:#1d6b45}
+.dl.del{background:rgba(190,80,60,.15);color:#9b3b2b}
+.dl.ctx{color:var(--muted)}
+:root[data-theme="dark"] .dl.add{color:#8fe0b4}
+:root[data-theme="dark"] .dl.del{color:#f2a08f}
+.note.stale{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hintline{font-size:11.5px;color:var(--muted);margin-top:8px;line-height:1.5}
+.projcard,.clientcard{border:1px solid var(--line);border-radius:9px;background:var(--paper);padding:7px 8px;display:flex;flex-direction:column;gap:6px}
+.checkrow{display:flex;align-items:center;gap:7px;font-size:11.5px}
+.checkname{font-weight:600;min-width:60px}
+.checkcmd{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:var(--line);border-radius:5px;padding:1px 6px;font-size:10.5px}
+.connectbox{gap:8px;max-width:100%}
+.connectbox select{max-width:280px}
+.clientlist{display:flex;flex-direction:column;gap:6px}
+.codebox{margin:0;padding:10px 12px;background:var(--paper);border:1px solid var(--line);border-radius:8px;font:11.5px/1.55 Consolas,"Cascadia Mono",monospace;white-space:pre-wrap;word-break:break-word;max-height:230px;overflow:auto;user-select:text}
+.tneed.checkneed{color:var(--accent)}
 .sheethead{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line)}
 .sheethead h3{margin:0;flex:1;font-size:16px}
 .setbody{padding:6px 16px 12px}
@@ -350,4 +387,131 @@ pre.preview{
   #right{padding:20px 16px 50px}
   .counts .pill.quiet{display:none}
   .tgrid{grid-template-columns:1fr}
+  .reviewbody{grid-template-columns:1fr}
+  .runlist{border-right:0;border-bottom:1px solid var(--line);max-height:26vh}
+}
+
+/* High-resolution desktops: 1440p, 4K and scaled 4K displays. The app window
+   is DPI aware, so these breakpoints see real screen pixels. */
+@media (min-width:1900px){
+  body{font-size:17px}
+  header{height:66px;padding:0 20px;gap:12px}
+  .mark b{font-size:19px}
+  .stage{font-size:11.5px}
+  .stage{font-size:11.5px}
+  .pill{font-size:13.5px;padding:4px 12px}
+  .foldersel{max-width:220px;font-size:13.5px}
+  .btn{font-size:15px;padding:9px 16px;border-radius:9px}
+  .btn.small{font-size:13.5px;padding:6px 11px}
+  #undo{max-width:320px;font-size:14px}
+  main{grid-template-columns:350px minmax(420px,1fr) 540px;height:calc(100vh - 66px)}
+  .colhead{font-size:12px;padding:15px 17px 12px}
+  .ptitle{font-size:15px}
+  .pmeta{font-size:12.5px}
+  .chip{font-size:12px;padding:2px 9px}
+  .pdone{font-size:12.5px}
+  .task{font-size:13.5px;padding:7px 8px}
+  .tnum{font-size:12px;min-width:22px}
+  .tneed{font-size:11.5px}
+  .hint{font-size:14.5px}
+  .empty{font-size:14.5px}
+  .dropzone{font-size:15px}
+  .dropzone b{font-size:17px}
+  h2{font-size:28px}
+  .sub{font-size:13px}
+  .note{font-size:14px;padding:11px 14px}
+  .field label{font-size:12px}
+  select,input[type=text],input[type=number]{font-size:15px;padding:10px 12px}
+  .grid{gap:15px;margin-top:24px;max-width:900px}
+  .foot,.usedby,.hist{max-width:900px}
+  .editor{font-size:14px;min-height:420px;max-height:56vh}
+  pre.preview{font-size:14px}
+  .editbar .hint,.foot .hint{font-size:13px}
+  #todayview{padding:22px 24px 50px}
+  .thead h2{font-size:26px}
+  .tgrid{grid-template-columns:1fr 1fr 1fr;gap:14px}
+  .tcard{padding:14px 16px}
+  .tcard h3{font-size:12.5px}
+  .trow{font-size:14px;padding:8px 0}
+  .trow .tmeta{font-size:12px}
+  .tempty{font-size:13.5px}
+  .setrow{padding:12px 0}
+  .setrow>label{width:130px;font-size:12.5px}
+  .check{font-size:15px}
+  .hrow2{font-size:13px}
+  .hname{min-width:150px}
+  .sheethead h3{font-size:19px}
+  .pal{width:min(800px,100%)}
+  .pal input{font-size:18px;padding:16px 18px}
+  .palrow{font-size:15px;padding:10px 17px}
+  .reviewbody{grid-template-columns:350px minmax(0,1fr)}
+  .runid{font-size:15px}
+  .runmeta{font-size:12.5px}
+  .diffhead{font-size:14px}
+  pre.diff{font-size:13.5px;max-height:460px}
+  .codebox{font-size:13px}
+}
+@media (min-width:2600px){
+  body{font-size:20px}
+  header{height:80px;padding:0 28px;gap:14px}
+  .mark b{font-size:23px}
+  .stage{font-size:13px}
+  .pill{font-size:15.5px;padding:5px 15px}
+  .foldersel{max-width:280px;font-size:15.5px}
+  .btn{font-size:17px;padding:11px 20px}
+  .btn.small{font-size:15px;padding:8px 13px}
+  #undo{max-width:420px;font-size:16px}
+  main{grid-template-columns:460px minmax(560px,1fr) 720px;height:calc(100vh - 80px)}
+  .colhead{font-size:13.5px;padding:18px 20px 14px}
+  .ptitle{font-size:17.5px}
+  .pmeta{font-size:14px}
+  .chip{font-size:13.5px;padding:2px 10px}
+  .pdone{font-size:14px}
+  .task{font-size:15.5px;padding:9px 10px;gap:9px}
+  .tnum{font-size:13.5px;min-width:25px}
+  .tneed{font-size:13px}
+  .hint{font-size:16.5px}
+  .empty{font-size:16.5px}
+  .dropzone{font-size:17px;padding:40px 24px}
+  .dropzone b{font-size:20px}
+  h2{font-size:33px}
+  .sub{font-size:15px}
+  .note{font-size:16px;padding:12px 16px}
+  .field label{font-size:13.5px}
+  select,input[type=text],input[type=number]{font-size:17px;padding:12px 14px}
+  .grid{gap:17px;margin-top:28px;max-width:1200px}
+  .foot,.usedby,.hist{max-width:1200px}
+  .editor{font-size:16px;min-height:560px;max-height:58vh;padding:18px 20px}
+  pre.preview{font-size:16px}
+  .editbar .hint,.foot .hint{font-size:15px}
+  #todayview{padding:28px 30px 60px}
+  .thead h2{font-size:31px}
+  .tgrid{grid-template-columns:repeat(3,1fr);gap:17px}
+  .tcard{padding:17px 19px}
+  .tcard h3{font-size:14px}
+  .trow{font-size:16.5px;padding:10px 0}
+  .trow .tmeta{font-size:14px}
+  .tempty{font-size:15px}
+  .overlay{padding-top:6vh}
+  .sheethead{padding:16px 20px}
+  .sheethead h3{font-size:22px}
+  .setbody{padding:8px 20px 14px}
+  .setrow>label{width:155px;font-size:14px;padding-top:10px}
+  .setrow select,.setrow input[type=number]{max-width:260px}
+  .check{font-size:17px;padding:12px 0}
+  .hrow2{font-size:15px}
+  .hname{min-width:180px}
+  .healthlist{max-height:260px}
+  .folderlist{max-height:260px}
+  .pal{width:min(940px,100%)}
+  .pal input{font-size:21px;padding:18px 20px}
+  .palrow{font-size:17px;padding:12px 19px}
+  .sheet.review{width:min(1600px,100%)}
+  .reviewbody{grid-template-columns:430px minmax(0,1fr)}
+  .runid{font-size:17.5px}
+  .runmeta{font-size:14px}
+  .diffhead{font-size:16px;padding:10px 14px}
+  pre.diff{font-size:15px;max-height:560px;padding:12px 14px}
+  .codebox{font-size:14.5px;max-height:300px}
+  .clientlist{gap:8px}
 }

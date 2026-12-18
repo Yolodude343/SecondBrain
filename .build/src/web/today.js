@@ -115,6 +115,20 @@ function renderToday() {
     () => openFromToday(i.name)
   ));
 
+  const stale = (S.items || []).filter((i) => i.stale);
+  const staleRows = stale.map((i) => todayRow(
+    i.name,
+    (i.labels.project || "unsorted") + " · " + (i.staleWhy || []).join("; "),
+    () => openFromToday(i.name)
+  ));
+
+  const runRows = [];
+  const runRow = el("button", "trow");
+  runRow.type = "button";
+  runRow.append(el("span", "", "Open agent change review"), el("span", "tmeta", (S.runsOpen || 0) + " run(s) open · diff, revert or mark reviewed"));
+  runRow.onclick = () => openReview();
+  runRows.push(runRow);
+
   const unsorted = (S.items || []).filter((i) => !i.labels.project);
   const unsortedRows = unsorted.map((i) => todayRow(
     i.name,
@@ -156,6 +170,8 @@ function renderToday() {
     tcard("Open plans", open.length, openRows, "No open plan with tasks.", false),
     tcard("Decisions", trail("decision").length, trailRows("decision"), "No decision note is open.", false),
     tcard("Questions", trail("question").length, trailRows("question"), "No question note is open.", false),
+    tcard("Needs update", stale.length, staleRows, "No linked file is out of date.", false),
+    tcard("Agent changes", S.runsOpen || 0, runRows, "No agent runs yet.", false),
     tcard("Missing files", missing.length, missingRows, "Every indexed file is on disk.", false),
     tcard("Unsorted", unsorted.length, unsortedRows, "Nothing waits for a project.", false),
     tcard("Last changes", (S.recent || []).length, recent, "No changes yet.", true),

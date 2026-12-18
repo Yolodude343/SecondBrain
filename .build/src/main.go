@@ -21,13 +21,14 @@ var errRunning = errors.New("already running")
 // appVersion is the one version string. The agent door refuses to send calls
 // to a copy that reports another version, so a stale copy cannot answer for
 // this build.
-const appVersion = "3.0.0"
+const appVersion = "4.0.0"
 
 func main() {
 	noOpen := flag.Bool("no-open", false, "do not open a window or the browser")
-	folder := flag.String("folder", "", "use this data folder for this run")
+	folder := flag.String("folder", "", "add this data folder to the list and make it active")
 	port := flag.Int("port", 0, "port to use (default: 7777)")
 	mcp := flag.Bool("mcp", false, "answer MCP on stdin and stdout")
+	scope := flag.String("scope", "", "with --mcp: limit the agent to one project name plus the read-only global rules")
 	browser := flag.Bool("browser", false, "open the page in the browser instead of the app window")
 	flag.Parse()
 
@@ -52,7 +53,7 @@ func main() {
 	// --mcp: the agent door. It starts the page too, so one process owns the
 	// folder. When a copy already runs, tool calls go to that copy.
 	if *mcp {
-		runMCP(base, *folder, pref, appVersion)
+		runMCP(base, *folder, pref, appVersion, *scope)
 		return
 	}
 
@@ -108,7 +109,7 @@ func main() {
 	a := &app{mgr: mgr}
 	srv := &http.Server{Handler: a.routes(), ReadHeaderTimeout: 5 * time.Second}
 
-	fmt.Println("Second Brain " + appVersion + " — version 3")
+	fmt.Println("Second Brain " + appVersion + " — version 4")
 	fmt.Println("  data folder:", mgr.FolderPath())
 	fmt.Println("  address:    ", url)
 	fmt.Println("  stop:        close this window")

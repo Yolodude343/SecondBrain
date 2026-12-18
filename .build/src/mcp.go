@@ -3,6 +3,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,12 +32,24 @@ type rpcError struct {
 // toolRunner is a store or the folder manager. The manager routes a call to
 // the folder named in its arguments, or to the active folder.
 type toolRunner interface {
-	CallTool(name string, args json.RawMessage) (string, bool)
+	CallToolCtx(name string, args json.RawMessage, ctx AgentCtx) (string, bool)
+}
+
+// newSessionID marks every MCP process as its own agent run, so the page can
+// review, revert or mark reviewed all the changes of one session.
+func newSessionID() string {
+	var b [4]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "run-" + time.Now().Format("20060102-150405.000")
+	}
+	return "run-" + time.Now().Format("20060102-150405") + "-" + hex.EncodeToString(b[:])
 }
 
 // mcpServe reads requests from stdin and writes answers to stdout. It never
-// writes anything else to stdout: the agent owns that pipe.
-func mcpServe(st toolRunner, proxyPort int, version string) {
+// writes anything else to stdout: the agent owns that pipe. scope and session
+// are fixed for the life of the process by the profile that started it.
+func mcpServe(st toolRunner, proxyPort int, version, scope, session string) {
+	door := AgentCtx{Who: "agent", Scope: strings.ToLower(strings.TrimSpace(scope)), Session: session}
 	in := bufio.NewScanner(os.Stdin)
 	in.Buffer(make([]byte, 0, 1<<16), 32<<20)
 	out := bufio.NewWriter(os.Stdout)
@@ -89,7 +103,7 @@ func mcpServe(st toolRunner, proxyPort int, version string) {
 				writeRPC(out, req.ID, nil, &rpcError{-32602, "bad tool call: " + err.Error()})
 				continue
 			}
-			text, isErr, err := mcpCall(st, proxyPort, p.Name, p.Arguments)
+			text, isErr, err := mcpCall(st, proxyPort, p.Name, p.Arguments, door)
 			if err != nil {
 				writeRPC(out, req.ID, nil, &rpcError{-32603, err.Error()})
 				continue
@@ -131,12 +145,12 @@ func writeRPC(w *bufio.Writer, id json.RawMessage, result any, e *rpcError) {
 }
 
 // mcpCall runs in this process, or asks the copy that already owns the folder.
-func mcpCall(st toolRunner, port int, name string, args json.RawMessage) (string, bool, error) {
+func mcpCall(st toolRunner, port int, name string, args json.RawMessage, door AgentCtx) (string, bool, error) {
 	if st != nil {
-		t, e := st.CallTool(name, args)
+		t, e := st.CallToolCtx(name, args, door)
 		return t, e, nil
 	}
-	return callRemote(port, name, args)
+	return callRemote(port, name, args, door)
 }
 
 // checkRunning stops the agent door when the open copy is an older build, or
@@ -189,15 +203,18 @@ func checkRunning(port int, folder, version string) error {
 	return fmt.Errorf("the open copy lists neither %s nor that folder. Add the folder in Settings, or start the app with --folder %s", abs, abs)
 }
 
-func callRemote(port int, name string, args json.RawMessage) (string, bool, error) {
+func callRemote(port int, name string, args json.RawMessage, door AgentCtx) (string, bool, error) {
 	if len(args) == 0 {
 		args = json.RawMessage("{}")
 	}
-	body, err := json.Marshal(map[string]any{"name": name, "args": args})
+	body, err := json.Marshal(map[string]any{
+		"name": name, "args": args, "who": "agent", "scope": door.Scope, "session": door.Session,
+	})
 	if err != nil {
 		return "", true, err
 	}
-	c := &http.Client{Timeout: 120 * time.Second}
+	// Checks may run for up to 11 minutes; keep the HTTP wait longer than that.
+	c := &http.Client{Timeout: 11 * time.Minute}
 	resp, err := c.Post(fmt.Sprintf("http://127.0.0.1:%d/api/tool", port), "application/json", bytes.NewReader(body))
 	if err != nil {
 		return "", true, fmt.Errorf("the app on port %d did not answer: %w", port, err)
@@ -217,16 +234,53 @@ func callRemote(port int, name string, args json.RawMessage) (string, bool, erro
 	return r.Result, r.IsError, nil
 }
 
+// checkScope verifies the project scope against the open copy, so a typo in
+// the profile fails at once instead of on every tool call.
+func checkScope(port int, scope string) error {
+	scope = strings.ToLower(strings.TrimSpace(scope))
+	if scope == "" {
+		return nil
+	}
+	c := &http.Client{Timeout: 3 * time.Second}
+	resp, err := c.Get(fmt.Sprintf("http://127.0.0.1:%d/api/state", port))
+	if err != nil {
+		return fmt.Errorf("could not read the open workspace: %w", err)
+	}
+	defer resp.Body.Close()
+	var st struct {
+		Projects []struct {
+			Name string `json:"name"`
+		} `json:"projects"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+		return fmt.Errorf("could not read the open workspace: %w", err)
+	}
+	for _, p := range st.Projects {
+		if strings.EqualFold(p.Name, scope) {
+			return nil
+		}
+	}
+	return fmt.Errorf("project scope %q is not in the open workspace. Add the project in Settings, or fix --scope", scope)
+}
+
 // runMCP starts the agent door. Only one process may write the folder, so when
 // a copy already runs, tool calls are sent to it instead of opening the store.
-func runMCP(base, folder string, pref int, version string) {
+func runMCP(base, folder string, pref int, version, scope string) {
 	pauseOnError = false
+	scope = strings.ToLower(strings.TrimSpace(scope))
+	session := newSessionID()
 	if port := findRunning(); port != 0 {
 		if err := checkRunning(port, folder, version); err != nil {
 			fatal(err)
 		}
+		if err := checkScope(port, scope); err != nil {
+			fatal(err)
+		}
 		fmt.Fprintln(os.Stderr, "Second Brain: a copy already runs. Tool calls go to port", port)
-		mcpServe(nil, port, version)
+		if scope != "" {
+			fmt.Fprintln(os.Stderr, "Second Brain: project scope", scope, "session", session)
+		}
+		mcpServe(nil, port, version, scope, session)
 		return
 	}
 	l, p, err := listen(pref)
@@ -235,7 +289,10 @@ func runMCP(base, folder string, pref int, version string) {
 			if err := checkRunning(p, folder, version); err != nil {
 				fatal(err)
 			}
-			mcpServe(nil, p, version)
+			if err := checkScope(p, scope); err != nil {
+				fatal(err)
+			}
+			mcpServe(nil, p, version, scope, session)
 			return
 		}
 		fatal(err)
@@ -244,6 +301,11 @@ func runMCP(base, folder string, pref int, version string) {
 	if err != nil {
 		_ = l.Close()
 		fatal(err)
+	}
+	if scope != "" && !mgr.Active().scopeExists(scope) {
+		_ = l.Close()
+		mgr.Close()
+		fatal(fmt.Errorf("project scope %q is not in this workspace. Add the project in Settings, or fix --scope", scope))
 	}
 	defer mgr.Close()
 	go func() {
@@ -261,6 +323,9 @@ func runMCP(base, folder string, pref int, version string) {
 		}
 	}()
 	fmt.Fprintf(os.Stderr, "Second Brain MCP on stdio. Page: http://127.0.0.1:%d/\n", p)
-	mcpServe(mgr, 0, version)
+	if scope != "" {
+		fmt.Fprintln(os.Stderr, "Second Brain: project scope", scope, "session", session)
+	}
+	mcpServe(mgr, 0, version, scope, session)
 	_ = srv.Close()
 }

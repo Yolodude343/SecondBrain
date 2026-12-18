@@ -8,7 +8,7 @@
 </head>
 <body>
 <header>
-  <div class="mark"><b>Second Brain</b><span class="stage">v3.0</span></div>
+  <div class="mark"><b>Second Brain</b><span class="stage">v4.0.0</span></div>
   <select id="folderSel" class="pill foldersel" title="Active brain folder"></select>
   <div class="grow"></div>
   <div class="counts">
@@ -18,7 +18,8 @@
     <span class="pill quiet" id="cap" title="Detail cap for one pack">cap 1500</span>
     <span class="pill quiet agentpill" id="agent" title="The last agent call">agent quiet</span>
   </div>
-  <button class="btn" id="today" title="Active tasks, open plans, missing items and the last changes">Today</button>
+  <button class="btn" id="reviewBtn" title="Review what agents changed, see the diff, revert a run, or mark it reviewed">Review</button>
+  <button class="btn" id="today" title="Active tasks, open plans, missing items, needs update and the last changes">Today</button>
   <button class="btn" id="settingsBtn" title="Theme, cap, plans, backup and health">Settings</button>
   <button class="btn" id="undo" title="Undo the last change">Undo</button>
 </header>
@@ -90,7 +91,7 @@
       </div>
       <div class="setrow">
         <label for="setCap">Detail cap</label>
-        <div class="setcol"><input id="setCap" type="number" min="100" max="50000" step="100"><span class="hint">tokens of text per pack</span></div>
+        <div class="setcol"><input id="setCap" type="number" min="100" max="200000" step="100"><span class="hint" id="capHint">tokens of text per pack. Up to 200,000; large files come as marked excerpts and read_items tops up 2× this cap.</span></div>
       </div>
       <div class="setrow">
         <label>Pack preview</label>
@@ -98,6 +99,35 @@
       </div>
       <label class="check"><input type="checkbox" id="setHideDone"> Hide finished plans automatically</label>
       <label class="check"><input type="checkbox" id="setShowHidden"> Show hidden plans</label>
+      <div class="setrow">
+        <label>Projects</label>
+        <div class="setcol">
+          <div id="projectList" class="folderlist">Open Settings to see the projects.</div>
+          <button class="btn small" id="projectAdd" title="Add a code folder, watched in place">Add project</button>
+          <span class="hint">A project is a folder watched in place. Agents get one project each (--scope) and the shared rules. Files never move.</span>
+        </div>
+      </div>
+      <div class="setrow">
+        <label>Global rules</label>
+        <div class="setcol">
+          <div id="ruleList" class="folderlist">Open Settings to see the rules.</div>
+          <button class="btn small" id="ruleNew" title="Add a rule file to rules\\">New rule</button>
+          <span class="hint">rules\\ is shared with every project and read-only for agents. Every pack includes the rules.</span>
+        </div>
+      </div>
+      <div class="setrow">
+        <label>Connect AI</label>
+        <div class="setcol connectbox">
+          <select id="connectProj" title="Project scope for this AI profile"></select>
+          <div class="btnrow">
+            <button class="btn small" id="connectCopy" title="Copy the pasteable onboarding section">Copy onboarding prompt</button>
+            <button class="btn small" id="connectTest" title="Call the scoped agent door once">Test connection</button>
+          </div>
+          <span class="hint" id="connectMsg">Pick a project. Paste the onboarding prompt into your AI, or connect a client below.</span>
+          <div id="clientList" class="clientlist"></div>
+          <pre id="connectPre" class="codebox" hidden></pre>
+        </div>
+      </div>
       <div class="setrow">
         <label>Folders</label>
         <div class="setcol">
@@ -119,6 +149,16 @@
   </div>
 </div>
 
+<div id="review" class="overlay" hidden>
+  <div class="sheet review">
+    <div class="sheethead"><h3>Review agent changes</h3><span class="hint">One run is one agent session. Revert puts the pre-run copies back; Undo puts the revert back.</span><button class="xbtn" id="reviewClose" aria-label="Close review">×</button></div>
+    <div class="reviewbody">
+      <div id="runList" class="runlist"></div>
+      <div id="runDetail" class="rundetail"></div>
+    </div>
+  </div>
+</div>
+
 <div id="toast" role="status"></div>
 <noscript><p style="padding:20px">This page needs JavaScript.</p></noscript>
 
@@ -128,5 +168,7 @@
 <script src="/ui/today.js"></script>
 <script src="/ui/item.js"></script>
 <script src="/ui/keys.js"></script>
+<script src="/ui/workspace.js"></script>
+<script src="/ui/runs.js"></script>
 </body>
 </html>

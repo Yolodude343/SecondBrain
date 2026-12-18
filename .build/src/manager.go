@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -223,6 +222,9 @@ func (m *Manager) openFolder(f Folder) (*Store, error) {
 	st.mgr = m
 	st.hub = m.hub
 	st.folderName = f.Name
+	// Back up now writes one zip for every folder under the install folder.
+	// Health must look there, not in each folder's own backups\ folder.
+	st.backupDir = filepath.Join(m.base, "backups")
 	return st, nil
 }
 
@@ -414,11 +416,6 @@ func (m *Manager) AddFolder(p, name string) (string, error) {
 	return abs, nil
 }
 
-// SetFolder is the v2 door. It adds the folder if needed, then makes it active.
-func (m *Manager) SetFolder(p string) (string, error) {
-	return m.AddFolder(p, "")
-}
-
 func (m *Manager) RenameFolder(p, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -428,17 +425,23 @@ func (m *Manager) RenameFolder(p, name string) error {
 		return errors.New("the folder name is too long: 60 characters at most")
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	f := m.findFolderLocked(p)
 	if f == nil {
+		m.mu.Unlock()
 		return fmt.Errorf("no folder called %q", p)
 	}
 	f.Name = name
-	if st := m.stores[folderKey(f.Path)]; st != nil {
-		st.folderName = name
-	}
-	if err := m.saveFolders(); err != nil {
+	err := m.saveFolders()
+	m.mu.Unlock()
+	if err != nil {
 		return err
+	}
+	// A pack reads folderName under the store lock. Set it there, after the
+	// manager lock is released, or the two locks can run into each other.
+	if st := m.storeByPath(f.Path); st != nil {
+		st.mu.Lock()
+		st.folderName = name
+		st.mu.Unlock()
 	}
 	m.hub.Publish("state")
 	return nil
@@ -457,7 +460,6 @@ func (m *Manager) ForgetFolder(p string) error {
 		return errors.New("keep at least one folder")
 	}
 	key := folderKey(f.Path)
-	path := f.Path
 	kept := m.doc.Folders[:0]
 	for _, x := range m.doc.Folders {
 		if folderKey(x.Path) != key {
@@ -478,7 +480,6 @@ func (m *Manager) ForgetFolder(p string) error {
 	if err == nil {
 		m.hub.Publish("state")
 	}
-	_ = path
 	return err
 }
 
@@ -648,8 +649,38 @@ func (m *Manager) AddList(list, value string) error {
 	return st.AddList(list, value)
 }
 
-// CallTool picks the folder named in the arguments, or the active folder.
+// CallTool is the agent door. The page's own calls go through CallToolAs.
 func (m *Manager) CallTool(name string, args json.RawMessage) (string, bool) {
+	return m.CallToolCtx(name, args, AgentCtx{Who: "agent"})
+}
+
+// CallToolAs picks the folder named in the arguments, or the active folder.
+// who is "me" for the page and "agent" for an agent; any other value is an
+// agent, so a page cannot pretend to be one and an agent cannot claim to be you.
+func (m *Manager) CallToolAs(name string, args json.RawMessage, who string) (string, bool) {
+	return m.CallToolCtx(name, args, AgentCtx{Who: who})
+}
+
+// CallToolCtx is the scoped agent door. A scoped call always goes to the open
+// workspace; the folder argument is ignored so a profile cannot reach another
+// folder by naming it. The store refuses any file outside the scope.
+func (m *Manager) CallToolCtx(name string, args json.RawMessage, ctx AgentCtx) (string, bool) {
+	if ctx.Who != "me" {
+		ctx.Who = "agent"
+	}
+	ctx.Scope = strings.ToLower(strings.TrimSpace(ctx.Scope))
+	ctx.Session = strings.TrimSpace(ctx.Session)
+	if ctx.Scope != "" {
+		if name == "list_folders" {
+			name = "get_scope"
+			args = json.RawMessage("{}")
+		}
+		st := m.Active()
+		if st == nil {
+			return "no workspace is open", true
+		}
+		return st.CallToolCtx(name, args, ctx)
+	}
 	if name == "list_folders" {
 		b, _ := json.MarshalIndent(m.Folders(), "", "  ")
 		return string(b), false
@@ -674,7 +705,7 @@ func (m *Manager) CallTool(name string, args json.RawMessage) (string, bool) {
 	if st == nil {
 		return "no folder is open", true
 	}
-	return st.CallTool(name, args)
+	return st.CallToolCtx(name, args, ctx)
 }
 
 func (m *Manager) SetWindowSize(w, h int) error {
@@ -683,6 +714,14 @@ func (m *Manager) SetWindowSize(w, h int) error {
 		return nil
 	}
 	return st.SetWindowSize(w, h)
+}
+
+func (m *Manager) SetWindowState(x, y, w, h int, max bool) error {
+	st := m.Active()
+	if st == nil {
+		return nil
+	}
+	return st.SetWindowState(x, y, w, h, max)
 }
 
 // Health adds one row per folder to the active folder's health rows.
@@ -719,67 +758,34 @@ func (m *Manager) BackupAll() (string, error) {
 	}
 	name := "secondbrain-" + time.Now().Format("20060102-150405") + ".zip"
 	dest := filepath.Join(dir, name)
-	f, err := os.Create(dest)
+	tmp := dest + ".tmp"
+	f, err := os.Create(tmp)
 	if err != nil {
 		return "", err
 	}
 	zw := zip.NewWriter(f)
-	closeAll := func(err error) (string, error) {
+	fail := func(err error) (string, error) {
 		_ = zw.Close()
 		_ = f.Close()
-		if err != nil {
-			_ = os.Remove(dest)
-			return "", err
-		}
-		return dest, nil
+		_ = os.Remove(tmp)
+		return "", err
 	}
-	add := func(path, rel string) error {
-		src, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer src.Close()
-		w, err := zw.Create(filepath.ToSlash(rel))
-		if err != nil {
-			return err
-		}
-		_, err = io.Copy(w, src)
-		return err
-	}
-	used := map[string]int{}
+	used := map[string]bool{}
 	for _, st := range stores {
 		label := folderBaseName(st.root)
-		if used[label] > 0 {
-			label += fmt.Sprintf("-%d", used[label]+1)
+		labelName := label
+		for i := 2; used[labelName]; i++ {
+			labelName = fmt.Sprintf("%s-%d", label, i)
 		}
-		used[label]++
-		walk := func(root, prefix string, skip func(string) bool) error {
-			return filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-				if err != nil {
-					return nil
-				}
-				if d.IsDir() {
-					if skip != nil && skip(p) {
-						return filepath.SkipDir
-					}
-					return nil
-				}
-				rel, err := filepath.Rel(root, p)
-				if err != nil {
-					return nil
-				}
-				return add(p, prefix+"/"+filepath.ToSlash(rel))
-			})
+		used[labelName] = true
+		if err := zipTree(zw, st.items, st.items, labelName+"/items", nil); err != nil {
+			return fail(err)
 		}
-		if err := walk(st.items, label+"/items", nil); err != nil {
-			return closeAll(err)
+		if err := st.zipWorkspaceExtrasLocked(zw, labelName); err != nil {
+			return fail(err)
 		}
-		if err := walk(st.app, label+"/app", func(p string) bool {
-			return p == filepath.Join(st.app, "tmp") ||
-				p == filepath.Join(st.app, "shadow") ||
-				p == filepath.Join(st.app, "webview2")
-		}); err != nil {
-			return closeAll(err)
+		if err := zipTree(zw, st.app, st.app, labelName+"/app", zipSkipApp(st.app)); err != nil {
+			return fail(err)
 		}
 	}
 	if b, err := os.ReadFile(m.docPath); err == nil {
@@ -792,10 +798,17 @@ func (m *Manager) BackupAll() (string, error) {
 	}
 	if err := zw.Close(); err != nil {
 		_ = f.Close()
-		_ = os.Remove(dest)
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	// Rename only after the whole zip is on disk. A stopped app must not leave
+	// a half zip that health then calls the newest backup.
+	if err := os.Rename(tmp, dest); err != nil {
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	if st := m.Active(); st != nil {

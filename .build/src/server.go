@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 )
 
@@ -26,7 +29,6 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("/api/list/add", a.addList)
 	mux.HandleFunc("/api/forget", a.forget)
 	mux.HandleFunc("/api/delete", a.delete)
-	mux.HandleFunc("/api/folder", a.folder)
 	mux.HandleFunc("/api/folders", a.folders)
 	mux.HandleFunc("/api/folder/add", a.folderAdd)
 	mux.HandleFunc("/api/folder/forget", a.folderForget)
@@ -49,9 +51,55 @@ func (a *app) routes() http.Handler {
 	mux.HandleFunc("/api/health", a.health)
 	mux.HandleFunc("/api/events", a.events)
 	mux.HandleFunc("/api/tool", a.tool)
+	mux.HandleFunc("/api/project/add", a.projectAdd)
+	mux.HandleFunc("/api/project/remove", a.projectRemove)
+	mux.HandleFunc("/api/project/check/add", a.projectCheckAdd)
+	mux.HandleFunc("/api/project/check/remove", a.projectCheckRemove)
+	mux.HandleFunc("/api/rule/new", a.ruleNew)
+	mux.HandleFunc("/api/review", a.review)
+	mux.HandleFunc("/api/runs", a.runs)
+	mux.HandleFunc("/api/runs/diff", a.runsDiff)
+	mux.HandleFunc("/api/runs/revert", a.runsRevert)
+	mux.HandleFunc("/api/runs/review", a.runsReview)
+	mux.HandleFunc("/api/connect", a.connect)
+	mux.HandleFunc("/api/connect/write", a.connectWrite)
+	mux.HandleFunc("/api/connect/test", a.connectTest)
 	mux.Handle("/ui/", uiHandler())
 	mux.HandleFunc("/", a.handlePage)
-	return mux
+	return localOnly(mux)
+}
+
+// localOnly is the request boundary. The app must answer only a page that
+// runs on this computer: a Host allowlist stops DNS rebinding, and the Origin
+// and Sec-Fetch-Site checks stop another website from writing to the brain.
+func localOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		host := r.Host
+		if h, _, err := net.SplitHostPort(host); err == nil {
+			host = h
+		}
+		host = strings.Trim(host, "[]")
+		switch strings.ToLower(host) {
+		case "127.0.0.1", "localhost", "::1":
+		default:
+			http.Error(w, "this app answers on localhost only", http.StatusForbidden)
+			return
+		}
+		if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if origin := r.Header.Get("Origin"); origin != "" {
+				u, err := url.Parse(origin)
+				if err != nil || !strings.EqualFold(u.Host, r.Host) {
+					http.Error(w, "cross-site request refused", http.StatusForbidden)
+					return
+				}
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -66,7 +114,11 @@ func writeErr(w http.ResponseWriter, err error) {
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(v); err != nil {
+	return decodeLimit(w, r, v, 1<<20)
+}
+
+func decodeLimit(w http.ResponseWriter, r *http.Request, v any, max int64) bool {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, max)).Decode(v); err != nil {
 		writeErr(w, err)
 		return false
 	}
@@ -81,13 +133,20 @@ func (a *app) ping(w http.ResponseWriter, r *http.Request) {
 // call here, so only one process ever writes the folder.
 func (a *app) tool(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name string          `json:"name"`
-		Args json.RawMessage `json:"args"`
+		Name    string          `json:"name"`
+		Args    json.RawMessage `json:"args"`
+		Who     string          `json:"who"`
+		Scope   string          `json:"scope"`
+		Session string          `json:"session"`
 	}
-	if !decode(w, r, &req) {
+	if !decodeLimit(w, r, &req, 32<<20) {
 		return
 	}
-	text, isErr := a.mgr.CallTool(req.Name, req.Args)
+	if strings.TrimSpace(req.Scope) != "" {
+		// A scoped door is always an agent, never the page.
+		req.Who = "agent"
+	}
+	text, isErr := a.mgr.CallToolCtx(req.Name, req.Args, AgentCtx{Who: req.Who, Scope: req.Scope, Session: req.Session})
 	writeJSON(w, http.StatusOK, map[string]any{"result": text, "isError": isErr})
 }
 
@@ -265,25 +324,6 @@ func (a *app) theme(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (a *app) folder(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeErr(w, errMethod)
-		return
-	}
-	var req struct {
-		Path string `json:"path"`
-	}
-	if !decode(w, r, &req) {
-		return
-	}
-	root, err := a.mgr.SetFolder(req.Path)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "folder": root})
-}
-
 func (a *app) reveal(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeErr(w, errMethod)
@@ -455,7 +495,7 @@ func (a *app) update(w http.ResponseWriter, r *http.Request) {
 		Text string `json:"text"`
 		Hash string `json:"hash"`
 	}
-	if !decode(w, r, &req) {
+	if !decodeLimit(w, r, &req, 32<<20) {
 		return
 	}
 	if err := a.mgr.Active().UpdateText(req.Name, req.Text, req.Hash); err != nil {
@@ -474,7 +514,7 @@ func (a *app) newNote(w http.ResponseWriter, r *http.Request) {
 		Title string `json:"title"`
 		Text  string `json:"text"`
 	}
-	if !decode(w, r, &req) {
+	if !decodeLimit(w, r, &req, 32<<20) {
 		return
 	}
 	name, err := a.mgr.Active().CreateNote(req.Title, req.Text)
@@ -585,7 +625,7 @@ func (a *app) health(w http.ResponseWriter, r *http.Request) {
 }
 
 // events keeps the page current without a poll. A write sends one line; the
-// page then reads /api/state once. The 15 s poll is the fallback.
+// page then reads /api/state once. The 2 s poll is the fallback.
 func (a *app) events(w http.ResponseWriter, r *http.Request) {
 	f, ok := w.(http.Flusher)
 	if !ok {

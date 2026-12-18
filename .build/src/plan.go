@@ -20,6 +20,7 @@ type Task struct {
 	Note  string   `json:"note,omitempty"`
 	At    string   `json:"at,omitempty"`
 	Done  string   `json:"done,omitempty"`
+	Check string   `json:"check,omitempty"`
 }
 
 // Plan is the record behind a kind=plan note. Tasks live here, not in the
@@ -42,6 +43,7 @@ type taskView struct {
 	Note  string   `json:"note,omitempty"`
 	At    string   `json:"at,omitempty"`
 	Done  string   `json:"done,omitempty"`
+	Check string   `json:"check,omitempty"`
 }
 
 type planView struct {
@@ -90,7 +92,7 @@ func (s *Store) planColsLocked() []planCol {
 			c.Project = it.Labels.Project
 		}
 		for i, t := range p.Tasks {
-			c.Tasks = append(c.Tasks, taskView{N: i + 1, ID: t.ID, Text: t.Text, State: t.State, Items: t.Items, Note: t.Note})
+			c.Tasks = append(c.Tasks, taskView{N: i + 1, ID: t.ID, Text: t.Text, State: t.State, Items: t.Items, Note: t.Note, Check: t.Check})
 			if t.State == "done" {
 				c.Done++
 			}
@@ -196,7 +198,7 @@ func (s *Store) getPlanLocked(name string) (planView, error) {
 		v.Project = it.Labels.Project
 	}
 	for i, t := range p.Tasks {
-		v.Tasks = append(v.Tasks, taskView{N: i + 1, ID: t.ID, Text: t.Text, State: t.State, Items: t.Items, Note: t.Note, At: t.At, Done: t.Done})
+		v.Tasks = append(v.Tasks, taskView{N: i + 1, ID: t.ID, Text: t.Text, State: t.State, Items: t.Items, Note: t.Note, At: t.At, Done: t.Done, Check: t.Check})
 		if t.State == "done" {
 			v.Done++
 		}
@@ -324,7 +326,17 @@ func (s *Store) RemovePlan(name string) error {
 	return err
 }
 
-func (s *Store) addTaskLocked(plan, text string, items []string) (string, error) {
+func (s *Store) planProjectLocked(p *Plan) string {
+	if p == nil {
+		return ""
+	}
+	if it := s.idx.Items[p.Name]; it != nil && it.Labels.Project != "" {
+		return it.Labels.Project
+	}
+	return s.itemProjectLocked(p.Name)
+}
+
+func (s *Store) addTaskLocked(plan, text string, items []string, check, who string) (string, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return "", errors.New("the task text is empty")
@@ -335,6 +347,28 @@ func (s *Store) addTaskLocked(plan, text string, items []string) (string, error)
 	p := s.planLocked(plan)
 	if p == nil {
 		return "", fmt.Errorf("no plan called %q. Call list_plans, or create_plan first", plan)
+	}
+	check = strings.TrimSpace(check)
+	if check != "" {
+		if hasControlChars(check) || len(check) > 60 {
+			return "", errors.New("the check name must be one line, 60 characters at most")
+		}
+		proj := s.planProjectLocked(p)
+		pr := s.projectByNameLocked(proj)
+		if pr == nil {
+			return "", fmt.Errorf("a task check needs a project with registered checks. Plan %s has project %q; add the project and its checks in Settings first", p.Name, proj)
+		}
+		found := false
+		for _, c := range pr.Checks {
+			if strings.EqualFold(c.Name, check) {
+				found = true
+				check = c.Name
+				break
+			}
+		}
+		if !found {
+			return "", fmt.Errorf("project %s has no check called %q. Add it in Settings, or use a check from get_scope", pr.Name, check)
+		}
 	}
 	next := 1
 	for _, t := range p.Tasks {
@@ -349,9 +383,10 @@ func (s *Store) addTaskLocked(plan, text string, items []string) (string, error)
 		Text:  text,
 		State: "todo",
 		Items: items,
+		Check: check,
 	})
 	s.saveIndex()
-	s.log(logEntry{Who: "agent", Action: "task-add", Item: p.Name, Note: text})
+	s.log(logEntry{Who: who, Action: "task-add", Item: p.Name, Note: text})
 	s.pushUndo(undoStep{Kind: "plan", Item: p.Name, Plan: before, Label: "new task " + id + " in " + p.Name})
 	return fmt.Sprintf("Task %s added to %s: %s (%d task(s))", id, p.Name, text, len(p.Tasks)), nil
 }
@@ -427,7 +462,7 @@ func planProgress(p *Plan) string {
 	return out
 }
 
-func (s *Store) startTaskLocked(plan, ref string) (string, error) {
+func (s *Store) startTaskLocked(plan, ref, who string) (string, error) {
 	p, i, err := s.taskLocked(plan, ref)
 	if err != nil {
 		return "", err
@@ -443,7 +478,7 @@ func (s *Store) startTaskLocked(plan, ref string) (string, error) {
 	t.State = "doing"
 	t.At = now()
 	s.saveIndex()
-	s.log(logEntry{Who: "agent", Action: "task-start", Item: p.Name, Note: t.ID + " " + t.Text})
+	s.log(logEntry{Who: who, Action: "task-start", Item: p.Name, Note: t.ID + " " + t.Text})
 	s.pushUndo(undoStep{Kind: "plan", Item: p.Name, Plan: before, Label: "start of " + t.ID + " in " + p.Name})
 	msg := "Started " + t.ID + ": " + t.Text
 	if len(t.Items) > 0 {
@@ -452,7 +487,7 @@ func (s *Store) startTaskLocked(plan, ref string) (string, error) {
 	return msg + ". " + planProgress(p), nil
 }
 
-func (s *Store) removeTaskLocked(plan, ref string) (string, error) {
+func (s *Store) removeTaskLocked(plan, ref, who string) (string, error) {
 	p, i, err := s.taskLocked(plan, ref)
 	if err != nil {
 		return "", err
@@ -461,12 +496,40 @@ func (s *Store) removeTaskLocked(plan, ref string) (string, error) {
 	before := clonePlan(p)
 	p.Tasks = append(p.Tasks[:i], p.Tasks[i+1:]...)
 	s.saveIndex()
-	s.log(logEntry{Who: "agent", Action: "task-remove", Item: p.Name, Note: t.ID + " " + t.Text})
+	s.log(logEntry{Who: who, Action: "task-remove", Item: p.Name, Note: t.ID + " " + t.Text})
 	s.pushUndo(undoStep{Kind: "plan", Item: p.Name, Plan: before, Label: "remove of " + t.ID + " in " + p.Name})
 	return "Removed " + t.ID + ": " + t.Text + ". " + planProgress(p), nil
 }
 
-func (s *Store) checkTaskLocked(plan, ref string, done bool) (string, error) {
+// checkPassedLocked reports whether a passing check exists for the plan's
+// project at the current revision. Any edit after the run makes it stale.
+func (s *Store) checkPassedLocked(p *Plan, check string) (bool, string) {
+	proj := s.planProjectLocked(p)
+	entries := s.readLogAll(0)
+	stalePass := false
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := entries[i]
+		if e.Action != "check" || !strings.EqualFold(e.Check, check) || e.Exit == nil {
+			continue
+		}
+		if proj != "" && e.Project != "" && !strings.EqualFold(e.Project, proj) {
+			continue
+		}
+		if *e.Exit != 0 {
+			continue
+		}
+		if e.Rev == s.idx.Rev {
+			return true, ""
+		}
+		stalePass = true
+	}
+	if stalePass {
+		return false, "the last passing run is older than the latest edit"
+	}
+	return false, "no passing run is recorded"
+}
+
+func (s *Store) checkTaskLocked(plan, ref string, done, override bool, note, who string) (string, error) {
 	p, i, err := s.taskLocked(plan, ref)
 	if err != nil {
 		return "", err
@@ -478,6 +541,19 @@ func (s *Store) checkTaskLocked(plan, ref string, done bool) (string, error) {
 	}
 	if t.State == want {
 		return t.ID + " is already " + want + ". " + planProgress(p), nil
+	}
+	overrideNote := ""
+	if done && t.Check != "" {
+		if override {
+			overrideNote = strings.TrimSpace(note)
+			if overrideNote == "" {
+				return "", errors.New("an override needs a short note: say why the task closes without a passing check")
+			}
+		} else {
+			if ok, why := s.checkPassedLocked(p, t.Check); !ok {
+				return "", fmt.Errorf("task %s requires the check %q to pass first (%s). Run it with run_check, or call check_task with override=true and a short note", t.ID, t.Check, why)
+			}
+		}
 	}
 	before := clonePlan(p)
 	t.State = "todo"
@@ -491,16 +567,24 @@ func (s *Store) checkTaskLocked(plan, ref string, done bool) (string, error) {
 	if done {
 		action = "task-done"
 	}
-	s.log(logEntry{Who: "agent", Action: action, Item: p.Name, Note: t.ID + " " + t.Text})
+	logNote := t.ID + " " + t.Text
+	if overrideNote != "" {
+		logNote += " · override: " + trimRunes(overrideNote, 160)
+	}
+	s.log(logEntry{Who: who, Action: action, Item: p.Name, Note: logNote, Check: t.Check})
 	if done {
 		s.pushUndo(undoStep{Kind: "plan", Item: p.Name, Plan: before, Label: "check of " + t.ID + " in " + p.Name})
-		return "Checked " + t.ID + ": " + t.Text + ". " + planProgress(p), nil
+		msg := "Checked " + t.ID + ": " + t.Text + ". " + planProgress(p)
+		if t.Check != "" && overrideNote != "" {
+			msg += " Override recorded: " + overrideNote
+		}
+		return msg, nil
 	}
 	s.pushUndo(undoStep{Kind: "plan", Item: p.Name, Plan: before, Label: "reopen of " + t.ID + " in " + p.Name})
 	return "Opened " + t.ID + " again. " + planProgress(p), nil
 }
 
-func (s *Store) reportProgressLocked(plan, ref, note string) (string, error) {
+func (s *Store) reportProgressLocked(plan, ref, note, who string) (string, error) {
 	note = strings.TrimSpace(note)
 	if note == "" {
 		return "", errors.New("the note is empty")
@@ -523,7 +607,7 @@ func (s *Store) reportProgressLocked(plan, ref, note string) (string, error) {
 		p.Note = clipText(p.Note+"\n"+line, 4000)
 	}
 	s.saveIndex()
-	s.log(logEntry{Who: "agent", Action: "task-note", Item: p.Name, Note: where + ": " + note})
+	s.log(logEntry{Who: who, Action: "task-note", Item: p.Name, Note: where + ": " + note})
 	s.pushUndo(undoStep{Kind: "plan", Item: p.Name, Plan: before, Label: "note on " + where + " in " + p.Name})
 	return "Noted on " + where + ". " + planProgress(p), nil
 }

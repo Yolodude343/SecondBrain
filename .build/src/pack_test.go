@@ -71,7 +71,10 @@ func TestPackPutsProjectFirstAndParksText(t *testing.T) {
 
 func TestPackStopsAtTheCap(t *testing.T) {
 	s, base := newStore(t)
-	writeItem(t, base, "big.md", []byte("---\nproject: p\n---\n# Big\n"+strings.Repeat("word ", 3000)))
+	// A document in the project is a layer 1 candidate. Its body is too big
+	// for the cap, so it must come as a marked first-part excerpt, not as full
+	// text, and the head must say that the full text needs read_items.
+	writeItem(t, base, "big.md", []byte("---\nproject: p\nkind: doc\n---\n# Big\n"+strings.Repeat("word ", 3000)))
 	if err := s.Scan(); err != nil {
 		t.Fatal(err)
 	}
@@ -82,14 +85,20 @@ func TestPackStopsAtTheCap(t *testing.T) {
 	if p.DetailTokens > 200 {
 		t.Errorf("detail is %d tokens, cap was 200", p.DetailTokens)
 	}
-	if p.Layer1 != 0 {
-		t.Errorf("layer 1 = %d: a 3000-word body must not fit a 200 token cap", p.Layer1)
+	if p.Layer1 != 1 || p.Excerpts != 1 {
+		t.Errorf("layer 1 = %d excerpts = %d, want a marked excerpt under layer 1", p.Layer1, p.Excerpts)
 	}
-	if p.Layer2 != 1 {
-		t.Errorf("layer 2 = %d, want 1: the title and path still fit", p.Layer2)
+	if p.Layer2 != 0 {
+		t.Errorf("layer 2 = %d, want 0: the excerpt already carries the head", p.Layer2)
 	}
-	if !strings.Contains(p.Text, "The cap kept the text") {
-		t.Errorf("the pack does not say why the text is missing:\n%s", p.Text)
+	if !strings.Contains(p.Text, "excerpt: first part only") || !strings.Contains(p.Text, "excerpt ends here") {
+		t.Errorf("the pack does not mark the partial text:\n%s", p.Text)
+	}
+	if strings.Contains(p.Text, strings.Repeat("word ", 600)) {
+		t.Errorf("the excerpt sent most of the 3000-word body")
+	}
+	if !strings.Contains(p.Text, "1 item(s) are excerpts only") {
+		t.Errorf("the head does not say an excerpt needs read_items:\n%s", p.Text[:400])
 	}
 }
 
@@ -125,6 +134,97 @@ func TestPackLeavesNothingOut(t *testing.T) {
 	}
 	if p.Layer1+p.Layer2+p.Layer3+p.Parked+p.NotRelated != 5 {
 		t.Errorf("the pack accounts for %d of 5 items", p.Layer1+p.Layer2+p.Layer3+p.Parked+p.NotRelated)
+	}
+}
+
+// writeXMageSet rebuilds the 25-file XMage set used by the 20-file pack test.
+// The bodies are short stand-ins; the names and labels match the real set.
+func writeXMageSet(t *testing.T, base string) {
+	t.Helper()
+	docs := []struct {
+		name string
+		kind string
+		body string
+	}{
+		{"AGENTS.md", "doc", "AGENTS FULL\nCurrent status and next step for the XMage bot.\n"},
+		{"HANDOVER.md", "doc", "HANDOVER FULL\nCurrent status: Stage B2 is done. Next step: test the new player types.\n"},
+		{"CHANGELOG.md", "doc", "CHANGELOG FULL\nCurrent status and next step for each release.\n"},
+		{"BOT_AUDIT.md", "doc", "BOT AUDIT FULL\nCurrent status: the bot audits clean. Next step: deck tests.\n"},
+		{"PLAN.md", "plan", "PLAN FULL\nCurrent status and next step. Stage B2 is done; test the decks.\n"},
+		{"planB.md", "plan", "PLAN B FULL\nAfter Stage B2 the next step is the deck test.\n"},
+	}
+	for _, d := range docs {
+		body := "---\nproject: xmage-bot\nkind: " + d.kind + "\nstage: draft\n---\n" + d.body
+		writeItem(t, base, d.name, []byte(body))
+	}
+	writeItem(t, base, "PlayerType.java", []byte("public enum PlayerType { AI, HUMAN }\n"))
+	for _, name := range []string{"aesi_meta.dck", "Atraxa_meta.dck", "breya_meta.dck", "Cascade.dck", "Coinflip.dck", "derevi_meta.dck", "Edgar_meta.dck", "fiddlesticks.dck", "gimme_that.dck", "kracked.dck"} {
+		writeItem(t, base, name, []byte("Deck file.\nDECK BODY: "+name+"\n4 Lightning Bolt\n"))
+	}
+	for _, name := range []string{"build-harness.log", "build.log", "build3.log", "clone.log", "game1.log", "game2.log", "skill1-10.log", "soak2.log"} {
+		writeItem(t, base, name, []byte("Log start.\nLOG BODY: "+name+"\nturn 1: land\nturn 2: spell\n"))
+	}
+}
+
+func TestXMageGeneralNeedUsesDocs(t *testing.T) {
+	s, base := newStore(t)
+	writeXMageSet(t, base)
+	if err := s.Scan(); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.idx.Items) != 25 {
+		t.Fatalf("the set has %d items, want 25", len(s.idx.Items))
+	}
+	for name, it := range s.idx.Items {
+		it.Labels.Project = "xmage-bot"
+		switch {
+		case strings.HasSuffix(name, ".md") && (name == "PLAN.md" || name == "planB.md"):
+			it.Labels.Kind = "plan"
+		case strings.HasSuffix(name, ".md"):
+			it.Labels.Kind = "doc"
+		case strings.HasSuffix(name, ".java"):
+			it.Labels.Kind = "code"
+		case strings.HasSuffix(name, ".dck"):
+			it.Labels.Kind = "deck"
+		case strings.HasSuffix(name, ".log"):
+			it.Labels.Kind = "log"
+		}
+	}
+
+	p, err := s.buildPackLocked(PackRequest{
+		Project: "xmage-bot",
+		Need:    "current status and next step",
+		Cap:     1500,
+	}, "agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"AGENTS.md", "HANDOVER.md", "CHANGELOG.md", "BOT_AUDIT.md", "PLAN.md", "planB.md"} {
+		marker := ""
+		if name == "AGENTS.md" {
+			marker = "AGENTS FULL"
+		} else if name == "HANDOVER.md" {
+			marker = "HANDOVER FULL"
+		} else if name == "CHANGELOG.md" {
+			marker = "CHANGELOG FULL"
+		} else if name == "BOT_AUDIT.md" {
+			marker = "BOT AUDIT FULL"
+		} else if name == "PLAN.md" {
+			marker = "PLAN FULL"
+		} else {
+			marker = "PLAN B FULL"
+		}
+		if !strings.Contains(p.Text, marker) {
+			t.Errorf("%s did not send its full text", name)
+		}
+	}
+	for _, name := range []string{"build-harness.log", "build.log", "build3.log", "clone.log", "game1.log", "game2.log", "skill1-10.log", "soak2.log"} {
+		if strings.Contains(p.Text, "LOG BODY: "+name) {
+			t.Errorf("%s sent its full log text", name)
+		}
+	}
+	if !strings.Contains(p.Text, "text: status") {
+		t.Errorf("the docs did not match the need in their text:\n%s", p.Text[:600])
 	}
 }
 

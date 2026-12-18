@@ -81,6 +81,16 @@ func (s *Store) runUndoStep(st undoStep) error {
 		return s.undoFile(st.Item)
 	case "edit", "external":
 		return s.restoreVersion(st.Item, st.Ver)
+	case "snapshot":
+		// Put back both the text and the labels saved before a run revert.
+		if st.Ver == "" {
+			return errStaleStep
+		}
+		if err := s.restoreVersion(st.Item, st.Ver); err != nil {
+			return err
+		}
+		_, err := s.applyLabels(st.Item, st.Before, "undo", "me")
+		return err
 	case "plan":
 		return s.undoPlanStep(st)
 	case "plan-create":
@@ -128,7 +138,10 @@ func (s *Store) undoFile(name string) error {
 	if s.idx.Items[name] == nil {
 		return errStaleStep
 	}
-	p := filepath.Join(s.items, name)
+	p := s.pathLocked(name)
+	if p == "" {
+		return errStaleStep
+	}
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		return errStaleStep
@@ -168,7 +181,10 @@ func (s *Store) undoPlanCreate(name string) error {
 	if s.idx.Items[name] == nil {
 		return errNoItem
 	}
-	p := filepath.Join(s.items, name)
+	p := s.pathLocked(name)
+	if p == "" {
+		return errStaleStep
+	}
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		return errStaleStep
@@ -216,6 +232,8 @@ func undoText(st undoStep) string {
 		return "labels of " + st.Item
 	case "edit", "external":
 		return "text of " + st.Item
+	case "snapshot":
+		return "text and labels of " + st.Item
 	case "delete":
 		return "delete of " + st.Item
 	case "file":

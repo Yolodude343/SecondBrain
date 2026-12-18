@@ -76,7 +76,7 @@ function renderPlans() {
         const on = selTask && selTask.plan === p.plan && selTask.id === t.id;
         const b = el("button", "task " + t.state + (on ? " on" : ""));
         b.type = "button";
-        b.title = t.text + (t.note ? "\n\n" + t.note : "") + (t.items && t.items.length ? "\n\nneeds " + t.items.join(", ") : "");
+        b.title = t.text + (t.note ? "\n\n" + t.note : "") + (t.check ? "\n\ncheck: " + t.check + " (run_check must pass before this task closes)" : "") + (t.items && t.items.length ? "\n\nneeds " + t.items.join(", ") : "");
         b.onclick = () => {
           selTask = on ? null : { plan: p.plan, id: t.id, text: t.text, items: t.items || [] };
           if (today) setToday(false);
@@ -90,6 +90,7 @@ function renderPlans() {
         b.append(chk, el("span", "tnum", t.id));
         const body = el("span", "ttxt", t.text);
         if (t.items && t.items.length) body.append(el("span", "tneed", "needs " + t.items.join(", ")));
+        if (t.check) body.append(el("span", "tneed checkneed", "check: " + t.check + " (verified)"));
         b.append(body);
         b.append(el("span", "tstate", t.state === "done" ? "✓" : t.state === "doing" ? "●" : "○"));
         const kill = el("span", "tremove", "×");
@@ -144,8 +145,10 @@ async function addTask(plan) {
   const need = window.prompt("Items this task needs (names, comma separated):", "");
   if (need === null) return;
   const items = need.split(",").map((s) => s.trim()).filter(Boolean);
+  const check = window.prompt("Check name to verify this task (leave empty for none):", "");
+  if (check === null) return;
   try {
-    await tool("add_task", { plan: plan, text: t.trim(), items: items });
+    await tool("add_task", { plan: plan, text: t.trim(), items: items, check: check.trim() });
     await refresh();
     selPlan = plan;
     renderPlans();
@@ -165,6 +168,26 @@ async function toggleTask(plan, t) {
     renderTaskbar();
     toast((done ? "Checked " : "Opened ") + t.id);
   } catch (e) {
+    if (done && /check|run_check|override|revision|pass/i.test(e.message)) {
+      if (window.confirm(e.message + "\n\nClose this task without a passing check (override)? The override is logged with your note.")) {
+        const note = window.prompt("Override note (why there is no passing check):", "");
+        if (note === null) return;
+        if (!note.trim()) {
+          toast("An override needs a short note");
+          return;
+        }
+        try {
+          await tool("check_task", { plan: plan, task: t.id, done: true, override: true, note: note.trim() });
+          await refresh();
+          renderPlans();
+          renderTaskbar();
+          toast("Closed " + t.id + " with an override");
+        } catch (e2) {
+          toast(e2.message);
+        }
+      }
+      return;
+    }
     toast(e.message);
   }
 }

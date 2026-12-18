@@ -149,6 +149,7 @@ async function rescanNow() {
 
 async function doUndo() {
   if (!S) return;
+  if (!canLeaveText("undo the last change")) return;
   const what = S.undo ? S.undo.label : "the last change";
   try {
     const d = await api("/api/undo", {});
@@ -169,6 +170,9 @@ function openSettings() {
   $("setHideDone").checked = !!S.hideDone;
   $("setShowHidden").checked = !!showHidden;
   renderFolderList();
+  if (typeof renderProjectList === "function") renderProjectList();
+  if (typeof renderRuleList === "function") renderRuleList();
+  if (typeof initConnectProjects === "function") { initConnectProjects(); loadConnect(); }
   $("settings").hidden = false;
   loadHealth();
 }
@@ -217,8 +221,8 @@ async function loadHealth() {
 
 async function saveSettings() {
   const cap = parseInt($("setCap").value, 10);
-  if (!cap || cap < 100 || cap > 50000) {
-    toast("The cap must be between 100 and 50000 tokens");
+  if (!cap || cap < 100 || cap > 200000) {
+    toast("The cap must be between 100 and 200,000 tokens");
     return;
   }
   const theme = $("setTheme").value;
@@ -272,6 +276,7 @@ async function addFolder() {
   if (p === null || !p.trim()) return;
   const n = window.prompt("Name for this folder (the prefix on screen):", "");
   if (n === null) return;
+  if (!canLeaveText("add a folder")) return;
   try {
     await api("/api/folder/add", { path: p.trim(), name: n.trim() });
     cur = null;
@@ -300,6 +305,7 @@ async function renameFolder(path, current) {
 
 async function forgetFolder(path, name) {
   if (!window.confirm("Remove \"" + name + "\" from the list? The files stay on disk. You can add the folder again.")) return;
+  if (!canLeaveText("forget this folder")) return;
   try {
     await api("/api/folder/forget", { path: path });
     cur = null;
@@ -381,6 +387,10 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Escape") {
+    if ($("review") && !$("review").hidden) {
+      closeReview();
+      return;
+    }
     if (!$("settings").hidden) {
       closeSettings();
       return;

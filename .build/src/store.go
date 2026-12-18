@@ -17,9 +17,9 @@ import (
 
 const (
 	maxReadBytes = 8 << 20
+	maxEditBytes = 8 << 20
 	maxLineRunes = 120
 	undoLimit    = 50
-	previewBytes = 64 << 10
 )
 
 var headerKeys = []string{"project", "kind", "area", "stage", "from", "link"}
@@ -61,18 +61,23 @@ func (l Labels) Equal(o Labels) bool {
 
 // Item is one file in items\. Names are the identity; a name never changes.
 type Item struct {
-	Name     string `json:"name"`
-	Path     string `json:"-"`
-	Size     int64  `json:"size"`
-	Mod      int64  `json:"mod"`
-	Hash     string `json:"hash"`
-	Labels   Labels `json:"labels"`
-	Header   bool   `json:"header"`
-	Writable bool   `json:"writable"`
-	Text     bool   `json:"text"`
-	Note     string `json:"note,omitempty"`
-	Missing  bool   `json:"missing,omitempty"`
-	Line     string `json:"line"`
+	Name        string   `json:"name"`
+	Path        string   `json:"-"`
+	Size        int64    `json:"size"`
+	Mod         int64    `json:"mod"`
+	Hash        string   `json:"hash"`
+	Labels      Labels   `json:"labels"`
+	Header      bool     `json:"header"`
+	Writable    bool     `json:"writable"`
+	Text        bool     `json:"text"`
+	Note        string   `json:"note,omitempty"`
+	Missing     bool     `json:"missing,omitempty"`
+	Line        string   `json:"line"`
+	Reviewed    int64    `json:"reviewed,omitempty"`
+	NeedsReview bool     `json:"needsReview,omitempty"`
+	NeedsWhy    string   `json:"needsWhy,omitempty"`
+	Stale       bool     `json:"stale,omitempty"`
+	StaleWhy    []string `json:"staleWhy,omitempty"`
 }
 
 type Lists struct {
@@ -89,6 +94,7 @@ type indexDoc struct {
 	Items   map[string]*Item `json:"items"`
 	Lists   Lists            `json:"lists"`
 	Plans   map[string]*Plan `json:"plans,omitempty"`
+	Rev     int              `json:"rev,omitempty"`
 	Updated string           `json:"updated"`
 }
 
@@ -129,16 +135,27 @@ type logEntry struct {
 	Layers   string   `json:"layers,omitempty"`
 	Names    []string `json:"names,omitempty"`
 	Feedback string   `json:"feedback,omitempty"`
+	// v4: agent sessions, scope, checks, revisions and reversions.
+	Session    string `json:"session,omitempty"`
+	Scope      string `json:"scope,omitempty"`
+	AfterHash  string `json:"afterHash,omitempty"`
+	Check      string `json:"check,omitempty"`
+	Exit       *int   `json:"exit,omitempty"`
+	Rev        int    `json:"rev,omitempty"`
+	DurationMs int    `json:"durationMs,omitempty"`
 }
 
 type Config struct {
-	Folder   string `json:"folder"`
-	Port     int    `json:"port"`
-	Cap      int    `json:"cap"`
-	Theme    string `json:"theme"`
-	HideDone bool   `json:"hideDone"`
-	WindowW  int    `json:"windowW,omitempty"`
-	WindowH  int    `json:"windowH,omitempty"`
+	Folder    string `json:"folder"`
+	Port      int    `json:"port"`
+	Cap       int    `json:"cap"`
+	Theme     string `json:"theme"`
+	HideDone  bool   `json:"hideDone"`
+	WindowW   int    `json:"windowW,omitempty"`
+	WindowH   int    `json:"windowH,omitempty"`
+	WindowX   int    `json:"windowX,omitempty"`
+	WindowY   int    `json:"windowY,omitempty"`
+	Maximized bool   `json:"maximized,omitempty"`
 }
 
 type Store struct {
@@ -148,20 +165,27 @@ type Store struct {
 	cfg     Config
 	cfgPath string
 
-	root   string
-	items  string
-	app    string
-	vers   string
-	shadow string
+	root     string
+	items    string
+	rules    string
+	projects string
+	app      string
+	vers     string
+	shadow   string
 
-	logPath  string
-	undoPath string
-	idxPath  string
+	logPath   string
+	undoPath  string
+	idxPath   string
+	backupDir string
+	projPath  string
 
-	idx  indexDoc
-	undo []undoStep
-	logN int
-	hub  *Hub
+	idx    indexDoc
+	undo   []undoStep
+	logN   int
+	hub    *Hub
+	proj   []Project
+	agents map[string]*agentState
+	curCtx AgentCtx
 
 	// mgr, when set, owns one undo stack and one event hub for every folder.
 	mgr        *Manager
@@ -217,10 +241,10 @@ func Open(base, override string) (*Store, error) {
 	if cfg.Theme != "dark" {
 		cfg.Theme = "light"
 	}
-	if cfg.WindowW < 1100 {
+	if cfg.WindowW < minWindowW {
 		cfg.WindowW = 1440
 	}
-	if cfg.WindowH < 700 {
+	if cfg.WindowH < minWindowH {
 		cfg.WindowH = 900
 	}
 	s.cfg = cfg
@@ -283,7 +307,10 @@ func (s *Store) setRoot(root string, create bool) error {
 	}
 	s.root = abs
 	s.items = filepath.Join(abs, "items")
+	s.rules = filepath.Join(abs, "rules")
+	s.projects = filepath.Join(abs, "projects")
 	s.app = filepath.Join(abs, "app")
+	s.projPath = filepath.Join(s.app, "projects.json")
 	s.vers = filepath.Join(s.app, ".versions")
 	s.shadow = filepath.Join(s.app, "shadow")
 	s.logPath = filepath.Join(s.app, "log.jsonl")
@@ -298,7 +325,7 @@ func (s *Store) setRoot(root string, create bool) error {
 			_ = os.Rename(old, s.vers)
 		}
 	}
-	for _, d := range []string{s.items, s.app, s.vers, s.shadow, filepath.Join(s.app, "tmp")} {
+	for _, d := range []string{s.items, s.rules, s.projects, s.app, s.vers, s.shadow, filepath.Join(s.app, "tmp")} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			return err
 		}
@@ -314,12 +341,16 @@ func (s *Store) setRoot(root string, create bool) error {
 	// Path is not saved in the index (it follows the folder). Fill it after
 	// every load, or a pack sends an empty path for a file that did not
 	// change since the last run.
+	s.proj = s.loadProjects()
+	if s.agents == nil {
+		s.agents = map[string]*agentState{}
+	}
 	for n, it := range s.idx.Items {
 		if it == nil {
 			continue
 		}
 		it.Name = n
-		it.Path = filepath.Join(s.items, n)
+		it.Path = s.pathLocked(n)
 	}
 	if len(s.idx.Lists.Kind) == 0 {
 		s.idx.Lists = defaultLists()
@@ -393,11 +424,20 @@ func (s *Store) saveIndex() {
 }
 
 func (s *Store) countLog() int {
-	b, err := os.ReadFile(s.logPath)
+	f, err := os.Open(s.logPath)
 	if err != nil {
 		return 0
 	}
-	return bytes.Count(b, []byte("\n"))
+	defer f.Close()
+	n := 0
+	buf := make([]byte, 64<<10)
+	for {
+		k, err := f.Read(buf)
+		n += bytes.Count(buf[:k], []byte("\n"))
+		if err != nil {
+			return n
+		}
+	}
 }
 
 func (s *Store) log(e logEntry) {
@@ -408,6 +448,12 @@ func (s *Store) log(e logEntry) {
 	}
 	if e.Who == "" {
 		e.Who = "app"
+	}
+	if e.Session == "" && s.curCtx.Session != "" {
+		e.Session = s.curCtx.Session
+	}
+	if e.Scope == "" && s.curCtx.Scope != "" {
+		e.Scope = s.curCtx.Scope
 	}
 	b, err := json.Marshal(e)
 	if err != nil {
@@ -437,7 +483,13 @@ func (s *Store) updateItemLocked(name, text, mode, reason, who string) (string, 
 	if strings.TrimSpace(text) == "" {
 		return "", errors.New("the new text is empty. To clear a note, write at least one line")
 	}
-	p := filepath.Join(s.items, name)
+	if len(text) > maxEditBytes {
+		return "", fmt.Errorf("the text is larger than %d MB. The limit for one edit is %d MB", maxEditBytes>>20, maxEditBytes>>20)
+	}
+	p := s.pathLocked(name)
+	if p == "" {
+		return "", errNoItem
+	}
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		return "", err
@@ -449,7 +501,10 @@ func (s *Store) updateItemLocked(name, text, mode, reason, who string) (string, 
 	if note != "" {
 		return "", errors.New(note)
 	}
-	h := parseHeader(body)
+	h := headerInfo{}
+	if s.headerFileLocked(name) {
+		h = parseHeader(body)
+	}
 
 	var prefix []byte
 	if bytes.HasPrefix(raw, []byte{0xEF, 0xBB, 0xBF}) {
@@ -495,12 +550,16 @@ func (s *Store) updateItemLocked(name, text, mode, reason, who string) (string, 
 	it.Hash = hashBytes(nb)
 	it.Line = lineOf(nb)
 	it.Missing = false
+	it.Reviewed = info.ModTime().UnixMilli()
+	it.NeedsReview = false
+	it.NeedsWhy = ""
+	s.idx.Rev++
 	s.writeShadow(name, nb)
 	s.saveIndex()
 	if who == "" {
 		who = "agent"
 	}
-	s.log(logEntry{Who: who, Action: "edit", Item: name, Version: ver, Note: reason})
+	s.log(logEntry{Who: who, Action: "edit", Item: name, Version: ver, Note: reason, AfterHash: it.Hash, Rev: s.idx.Rev})
 	s.pushUndo(undoStep{Kind: "edit", Item: name, Ver: ver})
 	return ver, nil
 }
@@ -509,21 +568,26 @@ func (s *Store) Hub() *Hub { return s.hub }
 
 // WindowSize is the last size of the app window. It is only a hint: a small
 // screen is allowed to open the window smaller.
+const (
+	minWindowW = 900
+	minWindowH = 600
+)
+
 func (s *Store) WindowSize() (int, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w, h := s.cfg.WindowW, s.cfg.WindowH
-	if w < 1100 {
+	if w < minWindowW {
 		w = 1440
 	}
-	if h < 700 {
+	if h < minWindowH {
 		h = 900
 	}
 	return w, h
 }
 
 func (s *Store) SetWindowSize(w, h int) error {
-	if w < 900 || h < 600 {
+	if w < minWindowW || h < minWindowH {
 		return nil
 	}
 	s.mu.Lock()
@@ -532,6 +596,27 @@ func (s *Store) SetWindowSize(w, h int) error {
 		return nil
 	}
 	s.cfg.WindowW, s.cfg.WindowH = w, h
+	return s.saveConfig()
+}
+
+// WindowState returns the last window position, size and maximized flag. A
+// zero position means the window was never moved by the user.
+func (s *Store) WindowState() (x, y, w, h int, max bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.WindowX, s.cfg.WindowY, s.cfg.WindowW, s.cfg.WindowH, s.cfg.Maximized
+}
+
+func (s *Store) SetWindowState(x, y, w, h int, max bool) error {
+	if w < minWindowW || h < minWindowH || w > 16384 || h > 16384 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.WindowX == x && s.cfg.WindowY == y && s.cfg.WindowW == w && s.cfg.WindowH == h && s.cfg.Maximized == max {
+		return nil
+	}
+	s.cfg.WindowX, s.cfg.WindowY, s.cfg.WindowW, s.cfg.WindowH, s.cfg.Maximized = x, y, w, h, max
 	return s.saveConfig()
 }
 
@@ -589,8 +674,8 @@ func (s *Store) addListLocked(list, value, who string) error {
 	if value == "" {
 		return errors.New("the new value is empty")
 	}
-	if strings.ContainsAny(value, "\r\n") {
-		return errors.New("one line only")
+	if hasControlChars(value) {
+		return errors.New("one line only, with no control characters")
 	}
 	if len(value) > 80 {
 		return errors.New("the new value is too long: 80 characters at most")
@@ -626,31 +711,6 @@ func (s *Store) addListLocked(list, value, who string) error {
 	return nil
 }
 
-func (s *Store) SetFolder(p string) (string, error) {
-	p = strings.TrimSpace(strings.Trim(p, `"`))
-	if p == "" {
-		return "", errors.New("the folder is empty")
-	}
-	abs, err := filepath.Abs(p)
-	if err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(abs, 0o755); err != nil {
-		return "", fmt.Errorf("cannot use that folder: %w", err)
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.setRoot(abs, false); err != nil {
-		return "", err
-	}
-	s.cfg.Folder = s.root
-	if err := s.saveConfig(); err != nil {
-		return "", err
-	}
-	s.log(logEntry{Action: "folder", Note: s.root})
-	return s.root, nil
-}
-
 // Views.
 
 type Counts struct {
@@ -669,23 +729,27 @@ type UndoView struct {
 }
 
 type StateView struct {
-	Folder     string       `json:"folder"`
-	FolderName string       `json:"folderName,omitempty"`
-	Folders    []FolderView `json:"folders,omitempty"`
-	Active     string       `json:"active,omitempty"`
-	ItemsDir   string       `json:"itemsDir"`
-	Items      []Item       `json:"items"`
-	Lists      Lists        `json:"lists"`
-	Counts     Counts       `json:"counts"`
-	Undo       *UndoView    `json:"undo"`
-	Cap        int          `json:"cap"`
-	Theme      string       `json:"theme"`
-	Plans      []planCol    `json:"plans"`
-	Recent     []RecentView `json:"recent"`
-	Packs      []PackView   `json:"packs"`
-	PackStats  PackStats    `json:"packStats"`
-	LastAgent  string       `json:"lastAgent,omitempty"`
-	HideDone   bool         `json:"hideDone"`
+	Folder     string        `json:"folder"`
+	FolderName string        `json:"folderName,omitempty"`
+	Folders    []FolderView  `json:"folders,omitempty"`
+	Active     string        `json:"active,omitempty"`
+	ItemsDir   string        `json:"itemsDir"`
+	Items      []Item        `json:"items"`
+	Lists      Lists         `json:"lists"`
+	Counts     Counts        `json:"counts"`
+	Undo       *UndoView     `json:"undo"`
+	Cap        int           `json:"cap"`
+	Theme      string        `json:"theme"`
+	Plans      []planCol     `json:"plans"`
+	Recent     []RecentView  `json:"recent"`
+	Packs      []PackView    `json:"packs"`
+	PackStats  PackStats     `json:"packStats"`
+	LastAgent  string        `json:"lastAgent,omitempty"`
+	HideDone   bool          `json:"hideDone"`
+	Projects   []ProjectView `json:"projects"`
+	Rules      []string      `json:"rules"`
+	StaleCount int           `json:"staleCount"`
+	RunsOpen   int           `json:"runsOpen"`
 }
 
 func (s *Store) State() StateView {
@@ -701,6 +765,8 @@ func (s *Store) State() StateView {
 		Theme:    s.cfg.Theme,
 		Plans:    s.planColsLocked(),
 		HideDone: s.cfg.HideDone,
+		Projects: s.projectViewsLocked(),
+		Rules:    s.ruleNamesLocked(),
 	}
 	names := make([]string, 0, len(s.idx.Items))
 	for n := range s.idx.Items {
@@ -709,6 +775,10 @@ func (s *Store) State() StateView {
 	sort.Strings(names)
 	for _, n := range names {
 		it := *s.idx.Items[n]
+		it.Stale, it.StaleWhy = s.staleInfoLocked(n)
+		if it.Stale {
+			v.StaleCount++
+		}
 		v.Items = append(v.Items, it)
 		if it.Labels.Project == "" {
 			v.Counts.Unsorted++
@@ -727,7 +797,8 @@ func (s *Store) State() StateView {
 		v.Undo = &UndoView{At: st.At, Kind: st.Kind, Item: st.Item, Label: undoText(st)}
 	}
 
-	entries := s.readLog(400)
+	entries := s.readLog(4000)
+	v.RunsOpen = openRunsFromEntries(entries)
 	for i := len(entries) - 1; i >= 0 && len(v.Recent) < 12; i-- {
 		e := entries[i]
 		note := e.Note
@@ -750,18 +821,25 @@ func (s *Store) State() StateView {
 }
 
 type ItemView struct {
-	Name      string `json:"name"`
-	Path      string `json:"path"`
-	Size      int64  `json:"size"`
-	Hash      string `json:"hash"`
-	Labels    Labels `json:"labels"`
-	Writable  bool   `json:"writable"`
-	Header    bool   `json:"header"`
-	Note      string `json:"note,omitempty"`
-	Missing   bool   `json:"missing,omitempty"`
-	Text      string `json:"text"`
-	Body      string `json:"body"`
-	Truncated bool   `json:"truncated"`
+	Name        string   `json:"name"`
+	Path        string   `json:"path"`
+	Size        int64    `json:"size"`
+	Mod         int64    `json:"mod"`
+	Hash        string   `json:"hash"`
+	Labels      Labels   `json:"labels"`
+	Writable    bool     `json:"writable"`
+	Header      bool     `json:"header"`
+	Note        string   `json:"note,omitempty"`
+	Missing     bool     `json:"missing,omitempty"`
+	Text        string   `json:"text"`
+	Body        string   `json:"body"`
+	Truncated   bool     `json:"truncated"`
+	Reviewed    int64    `json:"reviewed,omitempty"`
+	NeedsReview bool     `json:"needsReview,omitempty"`
+	NeedsWhy    string   `json:"needsWhy,omitempty"`
+	Stale       bool     `json:"stale,omitempty"`
+	StaleWhy    []string `json:"staleWhy,omitempty"`
+	Scope       string   `json:"scope,omitempty"`
 }
 
 func (s *Store) ItemView(name string) (ItemView, error) {
@@ -773,17 +851,32 @@ func (s *Store) ItemView(name string) (ItemView, error) {
 		return ItemView{}, errNoItem
 	}
 	v := ItemView{
-		Name:     it.Name,
-		Path:     it.Path,
-		Size:     it.Size,
-		Hash:     it.Hash,
-		Labels:   it.Labels,
-		Writable: it.Writable,
-		Header:   it.Header,
-		Note:     it.Note,
-		Missing:  it.Missing,
+		Name:        it.Name,
+		Path:        it.Path,
+		Size:        it.Size,
+		Hash:        it.Hash,
+		Labels:      it.Labels,
+		Writable:    it.Writable,
+		Header:      it.Header,
+		Note:        it.Note,
+		Missing:     it.Missing,
+		Reviewed:    it.Reviewed,
+		NeedsReview: it.NeedsReview,
+		NeedsWhy:    it.NeedsWhy,
+		Scope:       s.itemProjectLocked(name),
 	}
-	raw, err := os.ReadFile(filepath.Join(s.items, name))
+	v.Stale, v.StaleWhy = s.staleInfoLocked(name)
+	if it.Missing {
+		return v, nil
+	}
+	if it.Size > maxReadBytes {
+		v.Writable = false
+		if v.Note == "" {
+			v.Note = "larger than 8 MB. Counted, not read in the page."
+		}
+		return v, nil
+	}
+	raw, err := os.ReadFile(s.pathLocked(name))
 	if err != nil {
 		return v, nil
 	}
@@ -792,13 +885,9 @@ func (s *Store) ItemView(name string) (ItemView, error) {
 		v.Note = note
 		return v, nil
 	}
-	if len(body) > previewBytes {
-		body = body[:previewBytes]
-		v.Truncated = true
-	}
 	v.Text = strings.ToValidUTF8(string(body), "")
 	h := parseHeader(body)
-	if h.has {
+	if h.has && s.headerFileLocked(name) {
 		v.Body = strings.ToValidUTF8(string(body[h.end:]), "")
 	} else {
 		v.Body = v.Text

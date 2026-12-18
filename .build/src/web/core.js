@@ -73,9 +73,18 @@ async function api(path, body) {
 // A tool call goes through the same door as an agent. The page uses it for
 // plan tasks, so the rule is the same for the person and the agent.
 async function tool(name, args) {
-  const d = await api("/api/tool", { name: name, args: args || {} });
+  // who:"me" makes the log and the from label say the person did it, not an
+  // agent. The agent door never sends this field.
+  const d = await api("/api/tool", { name: name, args: args || {}, who: "me" });
   if (d.isError) throw new Error(d.result || "the tool did not work");
   return d.result;
+}
+
+// Text in the editor is not on disk until Save text. A folder switch or a
+// reload must not throw it away without a word.
+function canLeaveText(what) {
+  if (!textDirty) return true;
+  return window.confirm("Your text is not saved. Leave it and " + what + "?");
 }
 
 function renderFolders() {
@@ -96,6 +105,7 @@ function renderFolders() {
 
 async function switchFolder(path) {
   if (!S || path === S.folder) return;
+  if (!canLeaveText("switch folder")) return;
   try {
     await api("/api/folder/active", { path: path });
     cur = null;
@@ -148,6 +158,12 @@ function renderBar() {
   $("cUnread").disabled = !S.counts.notRead;
   $("cap").textContent = "cap " + S.cap;
   $("today").classList.toggle("on", today);
+  const rb = $("reviewBtn");
+  if (rb) {
+    rb.textContent = S.runsOpen ? "Review · " + S.runsOpen : "Review";
+    rb.classList.toggle("on", !!S.runsOpen);
+    rb.title = S.runsOpen ? S.runsOpen + " agent run(s) need review" : "Review agent changes";
+  }
   const u = $("undo");
   u.disabled = !S.undo;
   u.textContent = S.undo ? "Undo · " + S.undo.label : "Undo";
@@ -173,6 +189,7 @@ async function refresh() {
   try {
     const d = await api("/api/state");
     if (lastActive && d.active && d.active !== lastActive) {
+      if (textDirty) toast("The active folder changed in another window. Your unsaved text was closed.");
       cur = null;
       mapPath = [];
       mapView.fitKey = "";
@@ -187,7 +204,7 @@ async function refresh() {
       selPlan = (doing || S.plans[0]).plan;
       planInit = true;
     }
-    const key = JSON.stringify([d.items, d.lists, d.plans, d.counts, d.undo, d.theme, d.cap, d.hideDone, d.recent, d.packs, d.packStats, d.lastAgent, d.folders, d.active]);
+    const key = JSON.stringify([d.items, d.lists, d.plans, d.counts, d.undo, d.theme, d.cap, d.hideDone, d.recent, d.packs, d.packStats, d.lastAgent, d.folders, d.active, d.projects, d.rules, d.staleCount, d.runsOpen]);
     if (key !== stateKey) {
       stateKey = key;
       renderBar();

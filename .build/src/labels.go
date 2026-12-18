@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
+	"unicode"
 )
 
 type headerInfo struct {
@@ -377,7 +377,25 @@ func trimLabels(l *Labels) {
 	l.Links = links
 }
 
+// hasControlChars reports a line break or another control character. A value
+// with one would break the header, or hide part of the value on screen.
+func hasControlChars(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Store) validateLabels(l Labels) error {
+	for _, f := range []struct{ name, v string }{
+		{"project", l.Project}, {"kind", l.Kind}, {"area", l.Area}, {"stage", l.Stage}, {"from", l.From},
+	} {
+		if hasControlChars(f.v) {
+			return fmt.Errorf("%s %q has a control character. Use plain text on one line", f.name, f.v)
+		}
+	}
 	check := func(name, v string, list []string) error {
 		if v == "" {
 			return nil
@@ -408,8 +426,22 @@ func (s *Store) validateLabels(l Labels) error {
 		return errors.New("too many links: 100 at most")
 	}
 	for _, k := range l.Links {
-		if strings.ContainsAny(k, `/\`) {
-			return fmt.Errorf("link %q must be an item name, not a path", k)
+		// Links are item names: flat notes (idea.md), project files
+		// (myapp/src/main.go) and rules (rules/style.md). They never name a
+		// path outside the workspace.
+		if strings.ContainsAny(k, "\\\x00\r\n") {
+			return fmt.Errorf("link %q must be an item name with forward slashes, not a path", k)
+		}
+		if strings.HasPrefix(k, "/") || strings.HasPrefix(k, "..") {
+			return fmt.Errorf("link %q must be an item name inside the workspace", k)
+		}
+		for _, seg := range strings.Split(k, "/") {
+			if seg == "" || seg == "." || seg == ".." {
+				return fmt.Errorf("link %q must be an item name inside the workspace", k)
+			}
+		}
+		if hasControlChars(k) {
+			return fmt.Errorf("link %q has a control character. Use an item name on one line", k)
 		}
 		if len(k) > 200 {
 			return fmt.Errorf("link %q is too long", k)
@@ -453,14 +485,21 @@ func (s *Store) applyLabels(name string, lb Labels, action, who string) (string,
 	if err := s.validateLabelsChange(it.Labels, lb); err != nil {
 		return "", err
 	}
-	if !it.Writable {
+	beforeLabels := it.Labels
+	// Labels for binary files, project files and rules live in the index only.
+	// Only flat notes keep labels in a header at the top of the file.
+	if !it.Writable || !s.headerFileLocked(name) {
 		it.Labels = lb
+		s.idx.Rev++
 		s.saveIndex()
-		s.log(logEntry{Who: who, Action: action, Item: name, After: &lb})
+		s.log(logEntry{Who: who, Action: action, Item: name, Before: &beforeLabels, After: &lb, AfterHash: it.Hash, Rev: s.idx.Rev})
 		return "", nil
 	}
 
-	p := filepath.Join(s.items, name)
+	p := s.pathLocked(name)
+	if p == "" {
+		return "", errNoItem
+	}
 	raw, err := os.ReadFile(p)
 	if err != nil {
 		return "", err
@@ -499,9 +538,13 @@ func (s *Store) applyLabels(name string, lb Labels, action, who string) (string,
 	it.Missing = false
 	it.Note = ""
 	it.Line = lineOf(nb)
+	it.Reviewed = info.ModTime().UnixMilli()
+	it.NeedsReview = false
+	it.NeedsWhy = ""
 	s.writeShadow(name, nb)
+	s.idx.Rev++
 	s.saveIndex()
-	s.log(logEntry{Who: who, Action: action, Item: name, After: &lb, Version: ver})
+	s.log(logEntry{Who: who, Action: action, Item: name, Before: &beforeLabels, After: &lb, Version: ver, AfterHash: it.Hash, Rev: s.idx.Rev})
 	return ver, nil
 }
 

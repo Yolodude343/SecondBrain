@@ -2,6 +2,7 @@ package main
 
 import (
 	"archive/zip"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,13 +61,42 @@ type SearchHit struct {
 	Score   int    `json:"score"`
 }
 
-// readLog reads the newest entries. The log is append-only and small enough
-// to read as one file; a bad line is skipped, never fatal.
+// logTailBytes is the most of the log the page reads. The log is append-only
+// and grows for the life of the folder; the page asks for state every 2 s, so
+// reading the whole file again and again would waste time and memory.
+const logTailBytes = 256 << 10
+
+// readLog reads the newest entries from the end of the log. A bad line is
+// skipped, never fatal.
 func (s *Store) readLog(limit int) []logEntry {
-	b, err := os.ReadFile(s.logPath)
+	f, err := os.Open(s.logPath)
 	if err != nil {
 		return nil
 	}
+	defer f.Close()
+	partial := false
+	if info, err := f.Stat(); err == nil && info.Size() > logTailBytes {
+		if _, err := f.Seek(-logTailBytes, io.SeekEnd); err != nil {
+			return nil
+		}
+		partial = true
+	}
+	b, err := io.ReadAll(f)
+	if err != nil {
+		return nil
+	}
+	if partial {
+		// The first line may be cut in half. Drop it.
+		i := bytes.IndexByte(b, '\n')
+		if i < 0 {
+			return nil
+		}
+		b = b[i+1:]
+	}
+	return parseLogLines(b, limit)
+}
+
+func parseLogLines(b []byte, limit int) []logEntry {
 	lines := strings.Split(strings.TrimRight(string(b), "\n"), "\n")
 	if limit > 0 && len(lines) > limit {
 		lines = lines[len(lines)-limit:]
@@ -82,6 +112,25 @@ func (s *Store) readLog(limit int) []logEntry {
 		}
 	}
 	return out
+}
+
+// readLogAll reads the whole log from the start, up to 32 MB. Use it where an
+// old entry matters: reverting or diffing a long run, and finding a passing
+// check. The page's 2 s poll keeps using the cheap readLog tail.
+func (s *Store) readLogAll(limit int) []logEntry {
+	f, err := os.Open(s.logPath)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 32<<20))
+	if err != nil {
+		return nil
+	}
+	if i := bytes.LastIndexByte(b, '\n'); i >= 0 {
+		b = b[:i+1]
+	}
+	return parseLogLines(b, limit)
 }
 
 // packViews builds the table and its summary from the log. A pack gets its
@@ -215,7 +264,14 @@ func (s *Store) createItemLocked(name string, data []byte, action string) (strin
 	if err := s.scanLocked(); err != nil {
 		return final, err
 	}
-	s.log(logEntry{Who: "me", Action: action, Item: final, Note: fmt.Sprintf("%d bytes", len(data))})
+	if it := s.idx.Items[final]; it != nil {
+		it.Reviewed = nowMs()
+		s.idx.Rev++
+		s.saveIndex()
+		s.log(logEntry{Who: "me", Action: action, Item: final, Note: fmt.Sprintf("%d bytes", len(data)), AfterHash: it.Hash, Rev: s.idx.Rev})
+	} else {
+		s.log(logEntry{Who: "me", Action: action, Item: final, Note: fmt.Sprintf("%d bytes", len(data))})
+	}
 	s.pushUndo(undoStep{Kind: "create", Item: final, Label: "new item " + final})
 	return final, nil
 }
@@ -298,6 +354,10 @@ func snippetAround(body, q string) string {
 func (s *Store) Search(q string, limit int) []SearchHit {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.searchLocked(q, limit, "")
+}
+
+func (s *Store) searchLocked(q string, limit int, scope string) []SearchHit {
 	q = strings.ToLower(strings.TrimSpace(q))
 	if q == "" {
 		return []SearchHit{}
@@ -307,7 +367,7 @@ func (s *Store) Search(q string, limit int) []SearchHit {
 	}
 	out := make([]SearchHit, 0, 16)
 	for name, it := range s.idx.Items {
-		if it == nil || it.Missing {
+		if it == nil || it.Missing || !s.inScopeLocked(name, scope) {
 			continue
 		}
 		score := 0
@@ -512,6 +572,24 @@ func (s *Store) Health() []HealthRow {
 	} else {
 		add("Plans", "ok", fmt.Sprintf("%d record(s), every one has a note", len(s.idx.Plans)))
 	}
+	for _, pv := range s.projectViewsLocked() {
+		state := "ok"
+		detail := fmt.Sprintf("%s · %d file(s)", pv.Path, pv.Files)
+		if !s.insideWorkspace(pv.Path) {
+			detail += " · linked in place"
+		}
+		if len(pv.Checks) > 0 {
+			detail += fmt.Sprintf(" · %d check(s)", len(pv.Checks))
+		}
+		if _, err := os.Stat(pv.Path); err != nil {
+			state = "warn"
+			detail += " · folder not found"
+		}
+		rows = append(rows, HealthRow{Name: "Project " + pv.Name, State: state, Detail: detail})
+	}
+	if rules := s.ruleNamesLocked(); len(rules) > 0 {
+		add("Global rules", "ok", fmt.Sprintf("%d rule file(s) shared with every project", len(rules)))
+	}
 	files, size := 0, int64(0)
 	_ = filepath.WalkDir(s.vers, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
@@ -535,7 +613,11 @@ func (s *Store) Health() []HealthRow {
 }
 
 func (s *Store) latestBackups(n int) []string {
-	ents, err := os.ReadDir(filepath.Join(s.root, "backups"))
+	dir := s.backupDir
+	if dir == "" {
+		dir = filepath.Join(s.root, "backups")
+	}
+	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
@@ -551,12 +633,82 @@ func (s *Store) latestBackups(n int) []string {
 	}
 	out := make([]string, 0, len(names))
 	for _, name := range names {
-		info, err := os.Stat(filepath.Join(s.root, "backups", name))
+		info, err := os.Stat(filepath.Join(dir, name))
 		if err == nil {
 			out = append(out, fmt.Sprintf("%s, %.1f MB", name, float64(info.Size())/(1<<20)))
 		}
 	}
 	return out
+}
+
+// zipTree adds one folder to a zip. relBase sets the name inside the zip;
+// prefix, when set, goes before the relative name. It copies bytes only.
+func zipTree(zw *zip.Writer, walkRoot, relBase, prefix string, skip func(string) bool) error {
+	return filepath.WalkDir(walkRoot, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if skip != nil && skip(p) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		rel, err := filepath.Rel(relBase, p)
+		if err != nil {
+			return nil
+		}
+		name := filepath.ToSlash(rel)
+		if prefix != "" {
+			name = prefix + "/" + name
+		}
+		src, err := os.Open(p)
+		if err != nil {
+			return err
+		}
+		defer src.Close()
+		w, err := zw.Create(name)
+		if err != nil {
+			return err
+		}
+		_, err = io.Copy(w, src)
+		return err
+	})
+}
+
+func zipSkipApp(app string) func(string) bool {
+	return func(p string) bool {
+		return p == filepath.Join(app, "tmp") || p == filepath.Join(app, "shadow") || p == filepath.Join(app, "webview2")
+	}
+}
+
+// zipSkipWorkspaceDirs skips the same heavy folders the watcher ignores.
+func zipSkipWorkspaceDirs(base string) func(string) bool {
+	tmp := &Project{}
+	for _, n := range defaultIgnore() {
+		tmp.Ignore = append(tmp.Ignore, n)
+	}
+	return func(p string) bool {
+		if p == base {
+			return false
+		}
+		return entryIgnored(filepath.Base(p), true, tmp)
+	}
+}
+
+// zipWorkspaceExtras adds rules\ and projects inside the workspace to a zip.
+func (s *Store) zipWorkspaceExtrasLocked(zw *zip.Writer, prefix string) error {
+	if ents, err := os.ReadDir(s.rules); err == nil && len(ents) > 0 {
+		if err := zipTree(zw, s.rules, s.root, prefix, nil); err != nil {
+			return err
+		}
+	}
+	if ents, err := os.ReadDir(s.projects); err == nil && len(ents) > 0 {
+		if err := zipTree(zw, s.projects, s.root, prefix, zipSkipWorkspaceDirs(s.projects)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Backup writes one zip of items\ and app\ (without the temp and shadow
@@ -570,61 +722,40 @@ func (s *Store) Backup() (string, error) {
 	}
 	name := "secondbrain-" + time.Now().Format("20060102-150405") + ".zip"
 	dest := filepath.Join(dir, name)
-	f, err := os.Create(dest)
+	tmp := dest + ".tmp"
+	f, err := os.Create(tmp)
 	if err != nil {
 		return "", err
 	}
 	zw := zip.NewWriter(f)
-	add := func(path, rel string) error {
-		src, err := os.Open(path)
-		if err != nil {
-			return err
-		}
-		defer src.Close()
-		w, err := zw.Create(filepath.ToSlash(rel))
-		if err != nil {
-			return err
-		}
-		_, err = io.Copy(w, src)
-		return err
-	}
-	walk := func(root string, skip func(string) bool) error {
-		return filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if d.IsDir() {
-				if skip != nil && skip(p) {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			rel, err := filepath.Rel(s.root, p)
-			if err != nil {
-				return nil
-			}
-			return add(p, rel)
-		})
-	}
-	if err := walk(s.items, nil); err != nil {
+	fail := func(err error) (string, error) {
 		_ = zw.Close()
 		_ = f.Close()
-		_ = os.Remove(dest)
+		_ = os.Remove(tmp)
 		return "", err
 	}
-	if err := walk(s.app, func(p string) bool {
-		return p == filepath.Join(s.app, "tmp") || p == filepath.Join(s.app, "shadow") || p == filepath.Join(s.app, "webview2")
-	}); err != nil {
-		_ = zw.Close()
-		_ = f.Close()
-		_ = os.Remove(dest)
-		return "", err
+	if err := zipTree(zw, s.items, s.root, "", nil); err != nil {
+		return fail(err)
+	}
+	if err := s.zipWorkspaceExtrasLocked(zw, ""); err != nil {
+		return fail(err)
+	}
+	if err := zipTree(zw, s.app, s.root, "", zipSkipApp(s.app)); err != nil {
+		return fail(err)
 	}
 	if err := zw.Close(); err != nil {
 		_ = f.Close()
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return "", err
+	}
+	// Rename only after the whole zip is on disk, so a stopped app cannot
+	// leave a half zip that health calls the newest backup.
+	if err := os.Rename(tmp, dest); err != nil {
+		_ = os.Remove(tmp)
 		return "", err
 	}
 	s.log(logEntry{Who: "me", Action: "backup", Note: name})

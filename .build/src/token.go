@@ -18,6 +18,9 @@ import (
 var vocabData []byte
 
 type tokenizer struct {
+	// Two folder stores can count at the same time. The cache is shared, so
+	// one lock protects it; a map write under another read would crash the app.
+	mu    sync.Mutex
 	ranks map[string]int
 	cache map[string]int
 }
@@ -87,6 +90,8 @@ func trimSpaceBytes(b []byte) []byte {
 
 // Count returns the number of tokens in s.
 func (t *tokenizer) Count(s string) int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	n := 0
 	for _, p := range splitPieces(s) {
 		if v, ok := t.cache[p]; ok {
